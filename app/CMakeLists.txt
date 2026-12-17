@@ -10,7 +10,7 @@ CPMAddPackage( NAME CLI11 GITHUB_REPOSITORY CLIUtils/CLI11 VERSION 2.4.2 OPTIONS
 add_executable(${APP_NAME} ${SOURCE_FILES})
 target_link_libraries(${APP_NAME} PRIVATE ScanForge::scanforge CLI11::CLI11 project_options project_warnings)
 set_target_properties(${APP_NAME} PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
-set_target_properties(${APP_NAME} PROPERTIES OUTPUT_NAME scanforge RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set_target_properties(${APP_NAME} PROPERTIES OUTPUT_NAME scanforge ARCHIVE_OUTPUT_NAME scanforge-cli RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 if(TARGET scanforge_viewer)
     target_link_libraries(${APP_NAME} PRIVATE scanforge_viewer)
