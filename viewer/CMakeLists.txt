@@ -1,0 +1,74 @@
+# The viewer: a Vulkan engine written in modules, under an interface made with WebFront.
+set(SCANFORGE_VIEWER_READY OFF PARENT_SCOPE)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(STATUS "Viewer: the window is implemented on Linux only (GTK 4 and WebKitGTK 6); building the command line without it")
+    return()
+endif()
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(WEBKITGTK QUIET webkitgtk-6.0)
+endif()
+find_program(GLSLC glslc)
+find_path(VULKAN_HEADERS vulkan/vulkan.h)
+if(NOT WEBKITGTK_FOUND OR NOT GLSLC OR NOT VULKAN_HEADERS)
+    message(STATUS "Viewer: not built. On Ubuntu or Debian: apt install libwebkitgtk-6.0-dev libvulkan-dev glslc")
+    return()
+endif()
+
+# WebFront 1.6.0: its native rendering surfaces lend the engine the window, and draw the page over it.
+# -DCPM_WebFront_SOURCE=/path/to/WebFront builds against a local checkout.
+set(SCANFORGE_WEBFRONT_TAG 5258a4aa0126287f88a70fd8316c1158c6e43ce7 CACHE STRING "Commit or tag of WebFront")
+CPMAddPackage(
+    NAME WebFront
+    GITHUB_REPOSITORY BareNative/WebFront
+    GIT_TAG ${SCANFORGE_WEBFRONT_TAG}
+    OPTIONS "WEBFRONT_EMBED_WEBKITGTK ON" "WEBFRONT_BUILD_EXAMPLES OFF")
+CPMAddPackage(NAME stb GITHUB_REPOSITORY nothings/stb GIT_TAG 31c1ad37456438565541f4919958214b6e762fb4 DOWNLOAD_ONLY YES)
+
+# The shaders, compiled to SPIR-V and put in the program with #embed.
+set(SHADERS points resolve accumulate blur compose)
+set(SHADER_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${SHADER_DIRECTORY})
+set(SHADER_HEADER "#pragma once\n#pragma GCC system_header\nnamespace scanforge::viewer::shaders {\n")
+set(SPIRV "")
+foreach(shader IN LISTS SHADERS)
+    add_custom_command(
+        OUTPUT ${SHADER_DIRECTORY}/${shader}.spv
+        COMMAND ${GLSLC} --target-env=vulkan1.3 -O -o ${SHADER_DIRECTORY}/${shader}.spv ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.comp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.comp ${CMAKE_CURRENT_SOURCE_DIR}/shaders/frame.glsl
+        COMMENT "Compiling ${shader}.comp" VERBATIM)
+    list(APPEND SPIRV ${SHADER_DIRECTORY}/${shader}.spv)
+    string(APPEND SHADER_HEADER "alignas(4) inline constexpr unsigned char ${shader}[] = {\n#embed \"${SHADER_DIRECTORY}/${shader}.spv\"\n};\n")
+endforeach()
+file(CONFIGURE OUTPUT ${SHADER_DIRECTORY}/Shaders.hpp CONTENT "${SHADER_HEADER}}\n" @ONLY)
+add_custom_target(scanforge_shaders DEPENDS ${SPIRV})
+
+# The engine: modules only.
+add_library(scanforge_engine STATIC)
+target_sources(scanforge_engine
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/src FILES
+            src/Viewer.cppm
+            src/Camera.cppm
+            src/Scene.cppm
+            src/Engine.cppm
+            src/Catalogue.cppm
+    PRIVATE src/Scene.cpp src/Ortho.cpp src/Engine.cpp src/Catalogue.cpp src/Backend.cpp src/Create.cpp src/Images.cpp)
+set_target_properties(scanforge_engine PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
+set_source_files_properties(src/Images.cpp PROPERTIES CXX_SCAN_FOR_MODULES OFF COMPILE_OPTIONS "-w")
+# GCC names an embedded file among the dependencies only once it exists.
+set_source_files_properties(src/Engine.cpp PROPERTIES OBJECT_DEPENDS "${SPIRV}")
+add_dependencies(scanforge_engine scanforge_shaders)
+target_include_directories(scanforge_engine PUBLIC src PRIVATE ${SHADER_DIRECTORY})
+target_include_directories(scanforge_engine SYSTEM PRIVATE ${stb_SOURCE_DIR} ${VULKAN_HEADERS})
+target_link_libraries(scanforge_engine PUBLIC ScanForge::scanforge PRIVATE project_options project_warnings ${CMAKE_DL_LIBS})
+
+# The window and the interface: the only unit that includes WebFront, compiled without the modules. GCC 16 stops with an internal
+# error on WebFront's senders when -fmodules is given.
+add_library(scanforge_viewer STATIC src/Host.cpp)
+set_target_properties(scanforge_viewer PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+target_include_directories(scanforge_viewer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(scanforge_viewer PUBLIC SCANFORGE_VIEWER)
+webfront_embed_directory(scanforge_viewer ${CMAKE_CURRENT_SOURCE_DIR}/assets CLASS ViewerAssets NAMESPACE scanforge::viewer)
+target_link_libraries(scanforge_viewer PRIVATE WebFront::WebFront scanforge_engine ${CMAKE_DL_LIBS})
+set(SCANFORGE_VIEWER_READY ON PARENT_SCOPE)

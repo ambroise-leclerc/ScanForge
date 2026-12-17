@@ -1,0 +1,140 @@
+#version 460
+// The points, drawn by the shader itself: each one is projected and written in the pixels it covers with atomic operations.
+// Twice: the nearest depth of each pixel first, then the colours of every point that lies on that front surface, which the
+// resolve averages. That average is what keeps hundreds of points in a pixel from sparkling.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+#extension GL_EXT_shader_atomic_int64 : require
+layout(constant_id = 0) const bool COLOUR = false;
+layout(local_size_x = 128) in;
+layout(push_constant, scalar) uniform Push { Frame frame; uint firstBatch; } push;
+
+const uint PER_INVOCATION = 64u;
+
+vec3 paletteColour(Frame f, uint palette, float t) {
+    const float x = clamp(t, 0.0, 1.0) * 255.0;
+    const uint i = uint(x);
+    return mix(unpackColour(f.palettes.at[palette * 256u + i]), unpackColour(f.palettes.at[palette * 256u + min(i + 1u, 255u)]), fract(x));
+}
+
+vec3 colourOf(Frame f, uint mode, Point p, Node n, vec3 position) {
+    const float intensity = clamp((float(p.zi >> 16) - f.intensityLow) / max(f.intensityHigh - f.intensityLow, 1.0), 0.0, 1.0);
+    const float height = (position.z - f.elevationLow) / max(f.elevationHigh - f.elevationLow, 1e-6);
+    switch (mode) {
+        case 0u: return unpackColour(p.rgbc);
+        case 1u: return paletteColour(f, f.palette, height);
+        case 2u: return paletteColour(f, 5u, pow(intensity, 0.8));
+        case 3u: return unpackColour(f.palettes.at[2048u + (p.rgbc >> 24)]) * (0.62 + 0.5 * intensity);
+        case 4u: {  // returns: the single ones, the first, the last and those between
+            const uint number = p.extra & 15u, total = (p.extra >> 4) & 15u;
+            return total <= 1u ? vec3(0.55, 0.60, 0.68) : paletteColour(f, 1u, 0.12 + 0.76 * float(number) / float(max(total, 1u)));
+        }
+        case 5u: {  // flight lines
+            const float h = random(((p.extra >> 8) & 255u) * 7919u + 13u);
+            return 0.5 + 0.45 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67)));
+        }
+        case 8u: return unpackColour(p.rgbc) * 1.75;  // what shines by itself: the opening scene
+        case 6u: return paletteColour(f, 2u, float(n.depth) / 11.0);
+        default: return paletteColour(f, f.palette, height) * (0.30 + 0.95 * pow(intensity, 0.7));  // relief: height lit by the intensity
+    }
+}
+
+void main() {
+    Frame f = push.frame;
+    const Batch batch = f.batches.at[push.firstBatch + gl_WorkGroupID.x];
+    const uint first = gl_LocalInvocationIndex * PER_INVOCATION;
+    if (first >= batch.count) return;
+    const Node n = f.nodes.at[batch.node];
+    Points points = Points(uint64_t(n.points.x) | (uint64_t(n.points.y) << 32));
+    const uint last = min(first + PER_INVOCATION, batch.count);
+    const int width = int(f.size.x), height = int(f.size.y);
+    const vec3 scale = n.extent / 65535.0;
+
+    for (uint i = first; i < last; ++i) {
+        const uint index = batch.first + i;
+        const Point p = points.at[index];
+        const uvec3 q = uvec3(p.xy & 0xFFFFu, p.xy >> 16, p.zi & 0xFFFFu);
+        vec3 position = n.origin + vec3(q) * scale;
+        const uint seed = index * 1973u + batch.node * 9277u;
+
+        const uint kind = p.rgbc >> 24;
+        if ((f.visible[kind >> 5] & (1u << (kind & 31u))) == 0u) continue;
+        if (position.z < f.sliceLow || position.z > f.sliceHigh) continue;
+
+        // The reveal: the cloud assembles itself from its centre, its points falling into place on the edge.
+        float glow = 0.0;
+        if (f.reveal.w >= 0.0) {
+            const float behind = (f.reveal.w - length(position.xy - f.reveal.xy)) / f.revealWidth + (random(seed) - 0.5) * 0.5;
+            if (behind <= 0.0) continue;
+            if (behind < 1.0) {
+                const float away = 1.0 - behind;
+                const float eased = away * away * away;
+                position.z += f.revealLift * eased * (0.25 + random(seed + 7u));
+                position.xy += (vec2(random(seed + 1u), random(seed + 2u)) - 0.5) * f.revealLift * eased * 0.7;
+                glow = away * away;
+            }
+        }
+        // The departure: everything leaves, faster with the distance.
+        if (f.scatter > 0.0) {
+            const vec3 from = position - f.reveal.xyz;
+            const vec3 wander = vec3(random(seed + 3u), random(seed + 4u), random(seed + 5u)) - 0.5;
+            position += (normalize(from + 1e-5) * 1.6 + wander * 1.2) * f.scatter * f.scatter * f.sceneScale * (0.3 + random(seed + 6u));
+            if (random(seed + 8u) < f.scatter * 1.15 - 0.15) continue;
+            glow += f.scatter * 0.8;
+        }
+        if (n.fade < 1.0 && random(seed + 9u) > n.fade) continue;
+
+        const vec4 clip = f.viewProj * vec4(position, 1.0);
+        if (clip.w <= 1e-6) continue;
+        const vec2 ndc = clip.xy / clip.w;
+        const vec2 at = (ndc * 0.5 + 0.5) * f.size;
+
+        // A point covers the gap to its neighbours: the spacing of the finest level drawn where it is.
+        const uint octant = (q.x >> 15) | ((q.y >> 15) << 1) | ((q.z >> 15) << 2);
+        const float spacing = n.spacing * exp2(-0.5 * float((n.finer >> (octant * 4u)) & 15u));
+        const float radius = min(0.5 * spacing * f.focal / clip.w * f.pointScale, 11.0);
+        const ivec2 low = ivec2(floor(at - max(radius, 0.0))), high = radius <= 0.75 ? low : ivec2(floor(at + radius));
+        const ivec2 from = radius <= 0.75 ? ivec2(floor(at)) : low, to = radius <= 0.75 ? from : high;
+        if (to.x < 0 || to.y < 0 || from.x >= width || from.y >= height) continue;
+
+        // Most points of a dense view are hidden: no need to know their colour.
+        if (COLOUR && radius <= 0.75 && clip.w > uintBitsToFloat(f.depths.at[uint(from.y * width + from.x)]) * 1.004 + spacing * 0.6) continue;
+        vec3 colour = vec3(0.0);
+        if (COLOUR) {
+            uint mode = f.modeB;
+            if (f.wave.w >= 0.0) {
+                const float edge = length(position.xy - f.wave.xy) - f.wave.w + (random(seed + 11u) - 0.5) * f.waveWidth * 0.35;
+                mode = edge > 0.0 ? f.modeA : f.modeB;
+                glow += exp(-edge * edge / (f.waveWidth * f.waveWidth) * 14.0) * 0.9;
+            }
+            colour = colourOf(f, mode, p, n, position);
+            const float grey = luminance(colour);
+            colour = pow(max(mix(vec3(grey), colour, f.saturation), 0.0), vec3(f.gamma));
+            // The edges of the slice glow.
+            const float cut = min(position.z - f.sliceLow, f.sliceHigh - position.z) / (f.sceneScale * 0.0016);
+            if (cut < 1.0) glow += (1.0 - cut) * 0.55;
+            colour += f.accent.rgb * glow * 2.6;
+        }
+        for (int y = max(from.y, 0); y <= min(to.y, height - 1); ++y)
+            for (int x = max(from.x, 0); x <= min(to.x, width - 1); ++x) {
+                float weight = 1.0, depth = clip.w;
+                if (radius > 0.75) {
+                    const vec2 d = (vec2(x, y) + 0.5 - at) / radius;
+                    const float r = dot(d, d);
+                    if (r > 1.0) continue;
+                    weight = exp(-3.2 * r);
+                    depth += r * spacing * 0.12;  // a shallow paraboloid: neighbours meet halfway
+                }
+                const uint pixel = uint(y * width + x);
+                if (!COLOUR) {
+                    const uint mine = floatBitsToUint(depth);
+                    if (mine < f.depths.at[pixel]) atomicMin(f.depths.at[pixel], mine);
+                } else if (depth <= uintBitsToFloat(f.depths.at[pixel]) * 1.004 + spacing * 0.6) {
+                    const uvec3 c = uvec3(min(colour * weight * 1024.0, vec3(16000.0)));
+                    const uint w = uint(weight * 1024.0);
+                    atomicAdd(f.sums.at[pixel * 2u], uint64_t(c.r) | (uint64_t(c.g) << 32));
+                    atomicAdd(f.sums.at[pixel * 2u + 1u], uint64_t(c.b) | (uint64_t(w) << 32));
+                }
+            }
+    }
+}

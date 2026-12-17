@@ -25,8 +25,9 @@ We follow the **C++ Core Guidelines** to ensure conformance with modern C++23 ge
 
 ### File Organization
 
-- Header files: `.hpp`
-- Source files: `.cpp`
+- Module interfaces: `.cppm`, one partition for each
+- Implementations: `.cpp`
+- Header files: `.hpp`, only where a module cannot be used (`viewer/src/Backend.hpp`)
 - **File naming:** Use `UpperCamelCase` for `.hpp` and `.cpp` files (e.g., `Logger.hpp`, `DataProcessor.cpp`).
 
 ### Documentation

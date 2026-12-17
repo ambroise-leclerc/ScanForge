@@ -1,29 +1,66 @@
-option(ENABLE_CACHE "Enable cache if available" ON)
-if(NOT ENABLE_CACHE)
+# The compiler cache. cppmcache understands C++ modules: it restores an interface unit with its object and its BMI, which
+# ccache does not. The one installed on the machine is used, or else the pinned release for this platform is downloaded and
+# checked against its SHA-256.
+option(ENABLE_CACHE "Compile through a compiler cache" ON)
+set(CACHE_OPTION "cppmcache" CACHE STRING "Compiler cache to be used: cppmcache, ccache, sccache or the path of another")
+set_property(CACHE CACHE_OPTION PROPERTY STRINGS cppmcache ccache sccache)
+set(SCANFORGE_CPPMCACHE_VERSION 0.7.0)
+
+if(NOT ENABLE_CACHE OR CMAKE_CXX_COMPILER_LAUNCHER)
   return()
 endif()
 
-set(CACHE_OPTION
-    "ccache"
-    CACHE STRING "Compiler cache to be used")
-set(CACHE_OPTION_VALUES "ccache" "sccache")
-set_property(CACHE CACHE_OPTION PROPERTY STRINGS ${CACHE_OPTION_VALUES})
-list(
-  FIND
-  CACHE_OPTION_VALUES
-  ${CACHE_OPTION}
-  CACHE_OPTION_INDEX)
+function(scanforge_fetch_cppmcache out)
+  set(${out} "" PARENT_SCOPE)
+  set(name cppmcache-${SCANFORGE_CPPMCACHE_VERSION})
+  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
+    set(archive ${name}-linux-x86_64.tar.gz)
+    set(hash ce61c89a2668ac028ca5fe4f700519997721a3dd05652e2f603096b1436fa659)
+  elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    set(archive ${name}-linux-aarch64.tar.gz)
+    set(hash 51b74173f2c954a4090b9370062e406d25d38106efa6c66eca3334493c09c0f6)
+  elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
+    set(archive ${name}-macos-arm64.tar.gz)
+    set(hash b7a8cb85865400378341a37bcef311b9b2e3719962f713ee54771965857eac93)
+  elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+    set(archive ${name}-windows-x86_64.zip)
+    set(hash 2b1bbc95f151979542857624bcff0f3ad476421c16ef0e340bbd5aeb0cc8f943)
+  else()
+    return()
+  endif()
+  set(directory "${PROJECT_BINARY_DIR}/_cppmcache")
+  if(NOT EXISTS "${directory}/${archive}.done")
+    file(DOWNLOAD "https://github.com/ambroise-leclerc/cppmcache/releases/download/v${SCANFORGE_CPPMCACHE_VERSION}/${archive}"
+      "${directory}/${archive}" STATUS status TLS_VERIFY ON)
+    list(GET status 0 code)
+    set(got "")
+    if(code EQUAL 0)
+      file(SHA256 "${directory}/${archive}" got)
+    endif()
+    if(NOT got STREQUAL hash)
+      file(REMOVE "${directory}/${archive}")
+      return()
+    endif()
+    file(ARCHIVE_EXTRACT INPUT "${directory}/${archive}" DESTINATION "${directory}")
+    file(TOUCH "${directory}/${archive}.done")
+  endif()
+  file(GLOB_RECURSE programs "${directory}/cppmcache" "${directory}/cppmcache.exe")
+  if(programs)
+    list(GET programs 0 program)
+    set(${out} "${program}" PARENT_SCOPE)
+  endif()
+endfunction()
 
-if(${CACHE_OPTION_INDEX} EQUAL -1)
-  message(
-    STATUS
-      "Using custom compiler cache system: '${CACHE_OPTION}', explicitly supported entries are ${CACHE_OPTION_VALUES}")
+find_program(SCANFORGE_CACHE_PROGRAM NAMES ${CACHE_OPTION})
+if(NOT SCANFORGE_CACHE_PROGRAM AND CACHE_OPTION STREQUAL "cppmcache")
+  scanforge_fetch_cppmcache(fetched)
+  if(fetched)
+    set(SCANFORGE_CACHE_PROGRAM "${fetched}" CACHE FILEPATH "The compiler cache" FORCE)
+  endif()
 endif()
-
-find_program(CACHE_BINARY ${CACHE_OPTION})
-if(CACHE_BINARY)
-  message(STATUS "${CACHE_OPTION} found and enabled")
-  set(CMAKE_CXX_COMPILER_LAUNCHER ${CACHE_BINARY})
+if(SCANFORGE_CACHE_PROGRAM)
+  message(STATUS "Compiler cache: ${SCANFORGE_CACHE_PROGRAM}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${SCANFORGE_CACHE_PROGRAM}")
 else()
-  message(WARNING "${CACHE_OPTION} is enabled but was not found. Not using it")
+  message(STATUS "Compiler cache: ${CACHE_OPTION} was not found, compiling without it")
 endif()

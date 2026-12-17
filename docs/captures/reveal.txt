@@ -1,0 +1,9 @@
+# 13 billion points of San Francisco assemble.
+wait 3.5
+js document.getElementById('place-san-francisco').click()
+wait 1.2
+begin reveal 30
+wait 0.5
+js document.getElementById('place-san-francisco').click()
+wait 8.5
+end

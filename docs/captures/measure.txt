@@ -1,0 +1,15 @@
+open ign:647000,6861000,650000,6864000
+wait 14
+settle 60
+js document.getElementById('dock-measure').click()
+wait 0.8
+js document.getElementById('tool-2').click()
+wait 0.5
+shot before
+click 800 640
+wait 0.5
+click 800 150
+wait 0.6
+hover 1100 500
+wait 0.5
+shot measure

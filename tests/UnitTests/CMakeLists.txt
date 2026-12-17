@@ -7,6 +7,8 @@ set(TEST_SOURCES
     PointCloudTypesTest.cpp
     PCDWriterTest.cpp
     LASLoaderTest.cpp
+    FormatsTest.cpp
+    PotreeTest.cpp
 )
 
 # Create test executable
@@ -28,12 +30,13 @@ target_link_libraries(scanforgeUnitTests
     Catch2::Catch2WithMain
 )
 
-# Include directories
-target_include_directories(scanforgeUnitTests 
-    PRIVATE 
-    ${PROJECT_SOURCE_DIR}/src
-    ${PROJECT_SOURCE_DIR}/src/tooling
-)
+if(TARGET scanforge_engine)
+    target_sources(scanforgeUnitTests PRIVATE ViewerTest.cpp CameraTest.cpp)
+    target_link_libraries(scanforgeUnitTests PRIVATE scanforge_engine)
+endif()
+
+# The tests import the library as any consumer does
+set_target_properties(scanforgeUnitTests PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
 
 # Set C++23 standard
 target_compile_features(scanforgeUnitTests PRIVATE cxx_std_23)

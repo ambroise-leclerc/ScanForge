@@ -1,0 +1,124 @@
+#version 460
+// From the sums of the points to an image: the average of each pixel, the pinholes closed, the depth shaded, the sky behind.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant, scalar) uniform Push { Frame frame; uint unused; } push;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D target;
+
+Frame f;
+ivec2 size;
+
+float depthAt(ivec2 p) {
+    p = clamp(p, ivec2(0), size - 1);
+    const uint d = f.depths.at[uint(p.y * size.x + p.x)];
+    return d == FAR ? 0.0 : uintBitsToFloat(d);
+}
+vec4 colourAt(ivec2 p) {
+    const uint i = uint(p.y * size.x + p.x) * 2u;
+    const uint64_t a = f.sums.at[i], b = f.sums.at[i + 1u];
+    const float w = float(uint(b >> 32));
+    return w > 0.0 ? vec4(vec3(uint(a), uint(a >> 32), uint(b)) / w, 1.0) : vec4(0.0);
+}
+
+vec3 sky(vec3 direction) {
+    const float up = direction.z;
+    vec3 c = up >= 0.0 ? mix(f.skyHorizon.rgb, f.skyTop.rgb, pow(smoothstep(0.0, 0.62, up), 0.62)) : mix(f.skyHorizon.rgb, f.skyGround.rgb, smoothstep(0.0, 0.22, -up));
+    if (f.stars != 0u && up > 0.0) {  // a few stars, still in the world
+        const vec3 cell = floor(direction * 220.0);
+        const uint h = hash(uint(int(cell.x) * 73856093 ^ int(cell.y) * 19349663 ^ int(cell.z) * 83492791));
+        if ((h & 1023u) < 3u) {
+            const vec3 centre = (cell + 0.5) / 220.0;
+            const float d = length(direction - normalize(centre)) * 220.0;
+            c += vec3(0.75, 0.85, 1.0) * smoothstep(0.28, 0.0, d) * (0.25 + 0.75 * float((h >> 10) & 255u) / 255.0) * smoothstep(0.02, 0.35, up);
+        }
+    }
+    return c;
+}
+
+void main() {
+    f = push.frame;
+    size = ivec2(f.size);
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    float depth = depthAt(p);
+    vec4 colour = depth > 0.0 ? colourAt(p) : vec4(0.0);
+    // A hole inside a surface shows the sky, or what is far behind: enough neighbours in front say it is one.
+    const float behindOf = depth > 0.0 ? depth * 0.975 : 1e30;
+    bool pierced = depth == 0.0;
+    if (!pierced) {
+        int front = 0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                const float d = depthAt(p + ivec2(x, y));
+                if (d > 0.0 && d < behindOf) ++front;
+            }
+        pierced = front >= 5;
+    }
+    if (pierced) {
+        float nearest = 1e30;
+        int found = 0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                const float d = depthAt(p + ivec2(x, y));
+                if (d > 0.0 && d < behindOf) {
+                    nearest = min(nearest, d);
+                    ++found;
+                }
+            }
+        int around = 1;
+        if (found < 4 && depth == 0.0) {  // a wider hole: a wall that the laser only grazed
+            nearest = 1e30;
+            found = 0;
+            around = 3;
+            for (int y = -3; y <= 3; y += 1)
+                for (int x = -3; x <= 3; x += 1) {
+                    const float d = depthAt(p + ivec2(x, y));
+                    if (d > 0.0) {
+                        nearest = min(nearest, d);
+                        ++found;
+                    }
+                }
+            found = found >= 24 ? 4 : 0;
+        }
+        if (found >= 4) {
+            vec4 sum = vec4(0.0);
+            for (int y = -around; y <= around; ++y)
+                for (int x = -around; x <= around; ++x) {
+                    const ivec2 q = clamp(p + ivec2(x, y), ivec2(0), size - 1);
+                    const float d = depthAt(q);
+                    if (d > 0.0 && d < nearest * 1.02) sum += colourAt(q);
+                }
+            if (sum.a > 0.0) {
+                colour = vec4(sum.rgb / sum.a, 1.0);
+                depth = nearest;
+            }
+        }
+    }
+    const vec2 ndc = (vec2(p) + 0.5 + f.jitter) / f.size * 2.0 - 1.0;
+    const vec4 far = f.toWorld * vec4(ndc, 1.0, 1.0);
+    const vec3 direction = normalize(far.xyz);
+    const vec3 behind = sky(direction);
+    if (depth == 0.0) {
+        imageStore(target, p, vec4(behind, 0.0));
+        return;
+    }
+    // Eye-dome lighting on two scales: what is farther than its neighbours is in their shade. The fine one draws the edges, the
+    // wide one sets the volumes.
+    const float own = log2(depth);
+    float fine = 0.0, wide = 0.0;
+    const float unit = max(1.0, f.size.y / 1080.0);
+    for (int i = 0; i < 8; ++i) {
+        const float a = float(i) * 0.78539816 + 0.3;
+        const vec2 d = vec2(cos(a), sin(a));
+        const float n1 = depthAt(p + ivec2(round(d * 1.45 * unit))), n2 = depthAt(p + ivec2(round(d * 5.0 * unit)));
+        if (n1 > 0.0) fine += min(max(0.0, own - log2(n1)), 0.045);
+        if (n2 > 0.0) wide += min(max(0.0, own - log2(n2)), 0.09);
+    }
+    const float shade = exp(-(fine * 17.0 + wide * 8.0) * f.shade);
+    vec3 c = colour.rgb * colour.rgb * 1.65;  // to a linear space, a little brighter: the shading only takes light away
+    c *= mix(vec3(1.0), vec3(shade) * mix(vec3(0.86, 0.91, 1.0), vec3(1.0), shade), min(f.shade * 2.0, 1.0));
+    const float haze = 1.0 - exp(-depth / f.sceneScale * f.fog);
+    c = mix(c, behind, haze * haze);
+    imageStore(target, p, vec4(c, depth));
+}
