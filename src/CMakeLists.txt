@@ -71,8 +71,8 @@ target_link_libraries(scanforge
     PRIVATE $<BUILD_INTERFACE:project_options> $<BUILD_INTERFACE:project_warnings> ${CMAKE_DL_LIBS})
 
 if(MSVC)
-    # std::getenv is standard; what MSVC proposes instead is not.
-    target_compile_definitions(scanforge PRIVATE _CRT_SECURE_NO_WARNINGS)
+    # std::getenv is standard; what MSVC proposes instead is not. The mark is in the compiled std module, out of reach of a macro.
+    target_compile_options(scanforge PRIVATE /wd4996)
 endif()
 
 install(TARGETS scanforge EXPORT ScanForgeTargets
