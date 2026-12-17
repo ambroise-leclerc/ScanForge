@@ -1,0 +1,63 @@
+#version 460
+// Temporal accumulation: each frame looks between the pixels of the previous one. Still, the image converges to 64 samples a
+// pixel; moving, the history follows the surfaces and is clamped to what the new frame can be.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant, scalar) uniform Push { Frame frame; uint unused; } push;
+layout(set = 0, binding = 0) uniform sampler2D current;
+layout(set = 0, binding = 1) uniform sampler2D history;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D target;
+
+vec3 toYcc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 toRgb(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+// Bright points weigh less, or one of them would flash for many frames.
+vec3 tame(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 untame(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3); }
+
+void main() {
+    Frame f = push.frame;
+    const ivec2 size = ivec2(f.size), p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    const vec4 now = texelFetch(current, p, 0);
+    if (f.history < 0.0) {
+        imageStore(target, p, now);
+        return;
+    }
+    // Where this surface was: the nearest depth around, so that edges move with what is in front.
+    vec3 low = vec3(1e9), high = vec3(-1e9), mean = vec3(0.0), square = vec3(0.0);
+    float nearest = 1e30;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            const vec4 s = texelFetch(current, clamp(p + ivec2(x, y), ivec2(0), size - 1), 0);
+            const vec3 c = toYcc(tame(s.rgb));
+            low = min(low, c);
+            high = max(high, c);
+            mean += c;
+            square += c * c;
+            if (s.a > 0.0) nearest = min(nearest, s.a);
+        }
+    mean /= 9.0;
+    const vec3 deviation = sqrt(max(square / 9.0 - mean * mean, 0.0));
+    const vec2 ndc = (vec2(p) + 0.5) / f.size * 2.0 - 1.0;
+    const vec4 far = f.toWorld * vec4(ndc, 1.0, 1.0);
+    const vec3 ray = far.xyz / far.w;
+    // `ray` reaches the plane at a view distance of one.
+    const vec4 was = nearest < 1e29 ? f.previousProj * vec4(ray * nearest, 1.0) : f.previousProj * vec4(ray * f.sceneScale * 1e4, 1.0);
+    const vec2 uv = was.xy / was.w * 0.5 + 0.5;
+    if (was.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+        imageStore(target, p, now);
+        return;
+    }
+    vec3 before = texture(history, uv).rgb;
+    float keep = f.history;
+    if (keep < 0.97) {  // moving, or streaming
+        vec3 c = toYcc(tame(before));
+        c = clamp(c, max(low, mean - 1.4 * deviation), min(high, mean + 1.4 * deviation));
+        before = untame(toRgb(c));
+        const float speed = length((uv - (vec2(p) + 0.5) / f.size) * f.size);
+        keep *= mix(1.0, 0.80, clamp(speed / 24.0, 0.0, 1.0));
+    }
+    const vec3 c = untame(mix(tame(now.rgb), tame(max(before, 0.0)), keep));
+    imageStore(target, p, vec4(c, now.a));
+}

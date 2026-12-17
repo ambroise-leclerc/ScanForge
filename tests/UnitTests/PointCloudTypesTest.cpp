@@ -4,12 +4,13 @@
  */
 
 #include <catch2/catch_all.hpp>
-#include "PointCloudTypes.hpp"
 
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <algorithm>
+
+import scanforge;
 
 using namespace std;
 using namespace scanforge;

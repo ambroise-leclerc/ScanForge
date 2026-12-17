@@ -4,8 +4,6 @@
  */
 
 #include <catch2/catch_all.hpp>
-#include "codec/LZFCodec.hpp"
-#include "PCDProcessor.hpp"
 #include <vector>
 #include <fstream>
 #include <filesystem>
@@ -13,6 +11,8 @@
 #include <cstring>
 #include <chrono>
 #include <numeric>
+
+import scanforge;
 
 using namespace std;
 using namespace scanforge;

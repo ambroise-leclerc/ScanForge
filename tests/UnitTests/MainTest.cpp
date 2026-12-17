@@ -4,12 +4,10 @@
  */
 
 #include <catch2/catch_all.hpp>
-#include "PCDProcessor.hpp"
-#include "codec/LZFCodec.hpp"
-#include "PointCloudTypes.hpp"
-#include "tooling/Logger.hpp"
 #include <filesystem>
 #include <chrono>
+
+import scanforge;
 
 using namespace scanforge;
 using namespace scanforge::codec;

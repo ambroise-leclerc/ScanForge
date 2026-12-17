@@ -1,315 +1,188 @@
-#include "LASProcessor.hpp"
-#include "PCDProcessor.hpp"
-#include "PointCloudTypes.hpp"
-#include "tooling/Logger.hpp"
-
-#include <algorithm>
-#include <cctype>
-#include <chrono>
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <iostream>
-#include <print>
-#include <string>
+#ifdef SCANFORGE_VIEWER
+#include "Viewer.hpp"
+#endif
 
 #include <CLI/CLI.hpp>
 
+import std;
+import scanforge;
+
 namespace fs = std::filesystem;
 using namespace scanforge;
-using namespace scanforge::tooling;
+using tooling::Log;
+using tooling::Logger;
+using tooling::LogLevel;
 
-/**
- * @brief Detect file format based on extension
- * @param filename File path to analyze
- * @return String indicating format ("pcd", "las", or "unknown")
- */
-std::string detectFileFormat(const std::string& filename) {
-    fs::path filePath(filename);
-    std::string extension = filePath.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(), 
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+namespace {
 
-    if (extension == ".pcd") {
-        return "pcd";
-    } else if (extension == ".las") {
-        return "las";
-    } else {
-        return "unknown";
-    }
-}
-
-/**
- * @brief Configuration structure for the application
- */
 struct AppConfig {
-    std::string inputFile;
-    std::string outputFile;
-    std::string outputFormat = "pcd";
-    std::string pcdVariant = "ascii";
-    bool showInfo = false;
-    bool showStats = false;
-    bool verbose = false;
+    std::string input, output, format, pcdVariant = "ascii";
+    bool info = false, stats = false, verbose = false;
 };
 
-/**
- * @brief Print file information from LAS header
- * @param header The LAS header containing file metadata
- * @param filename The name of the file being analyzed
- */
-void printFileInfo(const LASProcessor::LASHeader& header, const std::string& filename) {
-    std::println(R"(
-File Information for: {}
-========================
-Version:      {}
-Points:       {}
-Dimensions:   {} x {}
-Point Format: {}
-Has XYZ:      Yes
-Has RGB:      {}
-Has GPS Time: {}
-Bounding Box: ({:.3f}, {:.3f}, {:.3f}) to ({:.3f}, {:.3f}, {:.3f})
-Scale Factor: ({:.6f}, {:.6f}, {:.6f})
-Software:     {}
-)",
-                 filename, header.getVersion(), header.getTotalPointCount(), header.width, header.height, static_cast<int>(header.pointDataRecordFormat), header.hasRGB() ? "Yes" : "No",
-                 header.hasGPSTime() ? "Yes" : "No", header.minX, header.minY, header.minZ, header.maxX, header.maxY, header.maxZ, header.xScaleFactor, header.yScaleFactor, header.zScaleFactor,
-                 std::string(header.generatingSoftware.begin(), header.generatingSoftware.end()));
+/// The format of the output: what `-f` says, or else what the name of the file says.
+std::string outputFormat(const AppConfig& config) {
+    if (!config.format.empty()) return config.format;
+    const auto name = io::lower(config.output);
+    if (name.ends_with(".copc.laz")) return "copc";
+    for (const auto* extension : {"las", "laz", "ply"})
+        if (name.ends_with(std::string(".") + extension)) return extension;
+    if (name.ends_with("ept.json") || name.ends_with(".ept") || name.ends_with("-ept")) return "ept";
+    if (name.ends_with("tileset.json")) return "3dtiles";
+    return "pcd";
 }
 
-/**
- * @brief Print file information from PCD header
- * @param header The PCD header containing file metadata
- * @param filename The name of the file being analyzed
- */
-void printFileInfo(const PCDProcessor::PCDHeader& header, const std::string& filename) {
-    std::println(
-        R"(
-File Information for: {}
-========================
-Version:    {}
-Points:     {}
-Dimensions: {} x {}
-Data Type:  {}
-Fields:     {}
-Viewpoint:  {}
-Has XYZ:    {}
-Has RGB:    {}
-)",
-        filename, header.version, header.points, header.width, header.height, header.dataType,
-        [&]() {
-            std::string fields;
-            for (size_t i = 0; i < header.fields.size(); ++i) {
-                if (i > 0)
-                    fields += ", ";
-                fields += header.fields[i];
-            }
-            return fields;
-        }(),
-        header.viewpoint.empty() ? "Not specified" : header.viewpoint, header.hasXYZ() ? "Yes" : "No", header.hasRGB() ? "Yes" : "No");
+void printInfo(const CloudInfo& info) {
+    const auto& b = info.bounds;
+    const auto size = b.size() * info.axisScale;
+    std::string attributes;
+    for (const auto& [present, name] : {std::pair{info.attributes.rgb, "RGB"}, {info.attributes.intensity, "intensity"}, {info.attributes.classification, "classification"},
+                                        {info.attributes.returns, "returns"}, {info.attributes.sourceId, "source id"}, {info.attributes.gpsTime, "GPS time"}})
+        if (present) attributes += (attributes.empty() ? "" : ", ") + std::string(name);
+    std::println("\n{}\n{}", info.name, std::string(std::max<std::size_t>(info.name.size(), 24), '='));
+    std::println("Format:       {}{}", info.format, info.parts > 1 ? std::format(" ({} files)", info.parts) : "");
+    std::println("Points:       {}", info.points ? std::format("{}", info.points) : "unknown before reading");
+    std::println("Attributes:   XYZ{}{}", attributes.empty() ? "" : ", ", attributes);
+    std::println("CRS:          {}", info.crs.empty() ? "not specified" : info.crs);
+    std::println("Bounding box: ({:.3f}, {:.3f}, {:.3f}) to ({:.3f}, {:.3f}, {:.3f})", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+    std::println("Size:         {:.2f} x {:.2f} x {:.2f} m", size.x, size.y, size.z);
+    if (!info.warning.empty()) Log::warning("{}", info.warning);
+    if (!info.software.empty()) std::println("Software:     {}", info.software);
 }
 
-/**
- * @brief Print detailed statistics about the point cloud
- * @param cloud The point cloud to analyze
- */
-void printStatistics(const PointCloudXYZRGB& cloud) {
-    if (cloud.empty()) {
-        std::println("No points to analyze.");
-        return;
+void printStatistics(const PointBatch& points) {
+    Vec3d sum;
+    for (const auto& p : points.positions)
+        sum += p;
+    const auto b = points.bounds();
+    const auto centroid = sum * (1.0 / static_cast<double>(std::max<std::size_t>(points.size(), 1)));
+    std::println("\nStatistics\n==========\nPoints read:  {}\nCentroid:     ({:.3f}, {:.3f}, {:.3f})\nExtent:       {:.3f} x {:.3f} x {:.3f}", points.size(), centroid.x, centroid.y, centroid.z, b.size().x,
+                 b.size().y, b.size().z);
+    if (!points.classification.empty()) {
+        std::array<std::uint64_t, 256> classes{};
+        for (const auto c : points.classification)
+            ++classes[c];
+        std::println("Classes:");
+        for (std::size_t c = 0; c < classes.size(); ++c)
+            if (classes[c]) std::println("  {:3}         {:>12}  {:5.1f} %", c, classes[c], 100.0 * static_cast<double>(classes[c]) / static_cast<double>(points.size()));
     }
-
-    auto [minPt, maxPt] = cloud.getBoundingBox();
-    Point3D center = (minPt + maxPt) * 0.5f;
-    Point3D size = maxPt - minPt;
-
-    // Calculate centroid
-    Point3D centroid{0, 0, 0};
-    for (const auto& point : cloud.points) {
-        centroid = centroid + point.position;
-    }
-    centroid = centroid * (1.0f / static_cast<float>(cloud.size()));
-
-    std::println(R"(
-Point Cloud Statistics
-======================
-Total Points:    {}
-Is Dense:        {}
-
-Bounding Box:
-  Min:           ({:.3f}, {:.3f}, {:.3f})
-  Max:           ({:.3f}, {:.3f}, {:.3f})
-  Center:        ({:.3f}, {:.3f}, {:.3f})
-  Size:          ({:.3f}, {:.3f}, {:.3f})
-
-Centroid:        ({:.3f}, {:.3f}, {:.3f})
-)",
-                 cloud.size(), cloud.is_dense ? "Yes" : "No", minPt.x, minPt.y, minPt.z, maxPt.x, maxPt.y, maxPt.z, center.x, center.y, center.z, size.x, size.y, size.z, centroid.x, centroid.y,
-                 centroid.z);
 }
 
-int main(int argc, char* argv[]) {
-    CLI::App app{"ScanForge CLI Tool v1.0.0 - Modern C++23 Point Cloud Processing"};
-
-    AppConfig config;
-
-    // Required positional argument
-    app.add_option("input", config.inputFile, "Input file path (PCD or LAS format)")->required()->check(CLI::ExistingFile);
-
-    // Optional arguments
-    app.add_option("-o,--output", config.outputFile, "Output file path");
-    app.add_option("-f,--format", config.outputFormat, "Output format")->check(CLI::IsMember({"pcd", "las"}))->default_val("pcd");
-    app.add_option("--variant", config.pcdVariant, "PCD variant (only used when format is 'pcd')")->check(CLI::IsMember({"ascii", "binary", "compressed"}))->default_val("ascii");
-
-    // Flags
-    app.add_flag("-i,--info", config.showInfo, "Show file information");
-    app.add_flag("-s,--stats", config.showStats, "Show detailed statistics");
-    app.add_flag("-v,--verbose", config.verbose, "Enable verbose logging");
-
-    // Parse command line
-    try {
-        app.parse(argc, argv);
-    } catch (const CLI::ParseError& e) {
-        return app.exit(e);
+PointCloudXYZRGB toLegacy(const PointBatch& points) {
+    PointCloudXYZRGB cloud(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto& p = points.positions[i];
+        const auto c = points.rgb.empty() ? 0xFFFFFFU : points.rgb[i];
+        cloud.push_back({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z), static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(c >> 8), static_cast<std::uint8_t>(c >> 16)});
     }
+    cloud.width = static_cast<std::uint32_t>(cloud.size());
+    cloud.height = 1;
+    return cloud;
+}
 
-    // Configure logging
-    if (config.verbose) {
-        Logger::getInstance().setLevel(LogLevel::DEBUG);
+io::Result<void> writePcd(const std::string& path, const PointBatch& points, const std::string& variant) {
+    if (points.bounds().maxExtent() > 0 && std::max(std::abs(points.bounds().max.x), std::abs(points.bounds().max.y)) > 1e5)
+        Log::warning("PCD stores coordinates as 32-bit floats: projected coordinates lose precision. Prefer LAS, LAZ, COPC or PLY.");
+    const auto cloud = toLegacy(points);
+    PCDProcessor processor;
+    const auto header = PCDProcessor::createXYZRGBHeader(cloud, variant);
+    const bool done = variant == "ascii" ? processor.savePCD_ASCII(path, header, cloud) : variant == "binary" ? processor.savePCD_Binary(path, header, cloud) : processor.savePCD_BinaryCompressed(path, header, cloud);
+    if (!done) return std::unexpected(std::format("{}: cannot be written", path));
+    return {};
+}
+
+int convert(const AppConfig& config, NodeSource& source, PointBatch points) {
+    const auto format = outputFormat(config);
+    fs::path output(config.output);
+    if (output.filename() == "ept.json" || output.filename() == "tileset.json") output = output.parent_path().empty() ? fs::path(".") : output.parent_path();
+    if (output.has_parent_path()) {
+        std::error_code ignored;
+        fs::create_directories(output.parent_path(), ignored);
     }
-
-    Log::info("ScanForge CLI Tool starting...");
-
-    auto startTime = std::chrono::high_resolution_clock::now();
-
-    try {
-        // Detect file format
-        std::string fileFormat = detectFileFormat(config.inputFile);
-        Log::info("Detected file format: {}", fileFormat);
-
-        // Load the point cloud based on format
-        Log::info("Loading point cloud from: {}", config.inputFile);
-
-        PointCloudXYZRGB cloud;
-        PCDProcessor::PCDHeader pcdHeader;
-        LASProcessor::LASHeader lasHeader;
-        bool isLAS = false;
-
-        if (fileFormat == "pcd") {
-            PCDProcessor processor;
-            auto [header, loadedCloud] = processor.loadPCD(config.inputFile);
-            pcdHeader = header;
-            cloud = loadedCloud;
-
-            if (!header.isValid()) {
-                Log::error("Failed to load PCD file or invalid header");
-                return 1;
-            }
-        } else if (fileFormat == "las") {
-            LASProcessor processor;
-            auto [header, loadedCloud] = processor.loadLAS(config.inputFile);
-            lasHeader = header;
-            cloud = loadedCloud;
-            isLAS = true;
-
-            if (!header.isValid()) {
-                Log::error("Failed to load LAS file or invalid header");
-                return 1;
-            }
-        } else {
-            Log::error("Unsupported file format: {}. Supported formats: PCD, LAS", fileFormat);
-            return 1;
-        }
-
-        auto loadTime = std::chrono::high_resolution_clock::now();
-        auto loadDuration = std::chrono::duration_cast<std::chrono::milliseconds>(loadTime - startTime);
-
-        Log::info("Successfully loaded {} points in {} ms", cloud.size(), loadDuration.count());
-
-        // Show file information
-        if (config.showInfo) {
-            if (isLAS) {
-                printFileInfo(lasHeader, config.inputFile);
-            } else {
-                printFileInfo(pcdHeader, config.inputFile);
-            }
-        }
-
-        // Show statistics
-        if (config.showStats) {
-            printStatistics(cloud);
-        }
-
-        // Convert and save if output file is specified
-        if (!config.outputFile.empty()) {
-            std::string actualFormat = config.outputFormat;
-            if (actualFormat == "pcd") {
-                actualFormat = config.pcdVariant;  // Use the specified PCD variant
-            }
-            Log::info("Converting to format: {} {}", config.outputFormat, 
-                     config.outputFormat == "pcd" ? "(" + config.pcdVariant + ")" : "");
-            Log::info("Saving to: {}", config.outputFile);
-
-            // Create output directory if it doesn't exist
-            fs::path outputPath(config.outputFile);
-            if (outputPath.has_parent_path()) {
-                fs::create_directories(outputPath.parent_path());
-            }
-
-            auto saveStartTime = std::chrono::high_resolution_clock::now();
-            bool saveResult = false;
-
-            if (config.outputFormat == "las") {
-                // Save as LAS
-                LASProcessor lasProcessor;
-                auto outputHeader = LASProcessor::createLASHeader(cloud, LASProcessor::PointFormat::FORMAT_3);
-                saveResult = lasProcessor.saveLAS(config.outputFile, outputHeader, cloud);
-            } else if (config.outputFormat == "pcd") {
-                // Save as PCD with specified variant
-                PCDProcessor pcdProcessor;
-                auto outputHeader = PCDProcessor::createXYZRGBHeader(cloud, config.pcdVariant);
-
-                if (config.pcdVariant == "ascii") {
-                    saveResult = pcdProcessor.savePCD_ASCII(config.outputFile, outputHeader, cloud);
-                } else if (config.pcdVariant == "binary") {
-                    saveResult = pcdProcessor.savePCD_Binary(config.outputFile, outputHeader, cloud);
-                } else if (config.pcdVariant == "compressed") {
-                    saveResult = pcdProcessor.savePCD_BinaryCompressed(config.outputFile, outputHeader, cloud);
-                } else {
-                    Log::error("Unsupported PCD variant: {}", config.pcdVariant);
-                    return 1;
-                }
-            } else {
-                Log::error("Unsupported output format: {}", config.outputFormat);
-                return 1;
-            }
-
-            auto saveEndTime = std::chrono::high_resolution_clock::now();
-            auto saveDuration = std::chrono::duration_cast<std::chrono::milliseconds>(saveEndTime - saveStartTime);
-
-            if (saveResult) {
-                Log::info("Successfully saved {} points to {} format in {} ms", cloud.size(), actualFormat, saveDuration.count());
-
-                // Show file size comparison
-                auto inputSize = fs::file_size(config.inputFile);
-                auto outputSize = fs::file_size(config.outputFile);
-                Log::info("File size: {} bytes -> {} bytes ({:.1f}%)", inputSize, outputSize, (static_cast<double>(outputSize) / static_cast<double>(inputSize)) * 100.0);
-            } else {
-                Log::error("Failed to save point cloud to: {}", config.outputFile);
-                return 1;
-            }
-        }
-
-        auto endTime = std::chrono::high_resolution_clock::now();
-        auto totalDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime);
-
-        Log::info("Total processing time: {} ms", totalDuration.count());
-
-    } catch (const std::exception& e) {
-        Log::error("Exception occurred: {}", e.what());
+    const auto started = std::chrono::steady_clock::now();
+    const auto count = points.size();
+    io::Result<void> done;
+    const auto& wkt = source.info().wkt;
+    if (format == "pcd") done = writePcd(output.string(), points, config.pcdVariant);
+    else if (format == "las" || format == "laz") done = las::write(output, points, format == "laz", wkt);
+    else if (format == "ply") done = writePly(output, points);
+    else {
+        auto info = source.info();
+        const MemorySource octree(std::move(points), std::move(info));
+        done = format == "copc" ? writeCopc(output, octree) : format == "ept" ? writeEpt(output, octree) : writeTileset(output, octree, format == "3dtiles-gltf");
+    }
+    if (!done) {
+        Log::error("{}", done.error());
         return 1;
     }
-
-    Log::info("ScanForge CLI Tool completed successfully");
+    Log::info("Wrote {} points to {} ({}) in {} ms", count, output.string(), format, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
     return 0;
+}
+
+int process(const AppConfig& config) {
+    const auto started = std::chrono::steady_clock::now();
+    auto source = openSource(config.input);
+    if (!source) {
+        Log::error("{}", source.error());
+        return 1;
+    }
+    Log::info("Opened {} in {} ms", config.input, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+    if (config.info) printInfo((*source)->info());
+    if (!config.stats && config.output.empty()) return 0;
+    if ((*source)->info().points > 2'000'000'000) {
+        Log::error("{} points do not fit in memory at once: give a smaller cloud to convert or to analyse", (*source)->info().points);
+        return 1;
+    }
+    // A flat file is already in memory; a streamed one is read whole.
+    auto points = loadAll(**source);
+    if (!points) {
+        Log::error("{}", points.error());
+        return 1;
+    }
+    if (config.stats) printStatistics(*points);
+    return config.output.empty() ? 0 : convert(config, **source, std::move(*points));
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    CLI::App app{"ScanForge 2.0 - point clouds in modern C++: without an output or a question, opens the viewer"};
+    AppConfig config;
+    app.add_option("input", config.input,
+                   "A file (LAS, LAZ, COPC, PCD, PLY, E57, XYZ, PTS, CSV), a directory or URL of EPT, 3D Tiles or Potree 2, or ign:xmin,ymin,xmax,ymax (LiDAR HD, Lambert 93)");
+    app.add_option("-o,--output", config.output, "Convert to this file or directory");
+    app.add_option("-f,--format", config.format, "Output format; by default from the name of the output")
+        ->check(CLI::IsMember({"pcd", "las", "laz", "copc", "ept", "3dtiles", "3dtiles-gltf", "ply"}));
+    app.add_option("--variant", config.pcdVariant, "PCD variant")->check(CLI::IsMember({"ascii", "binary", "compressed"}));
+    app.add_flag("-i,--info", config.info, "Show what the cloud is");
+    app.add_flag("-s,--stats", config.stats, "Read every point and show statistics");
+    app.add_flag("-v,--verbose", config.verbose, "Enable verbose logging");
+#ifdef SCANFORGE_VIEWER
+    scanforge::viewer::Options view;
+    app.add_option("--size", view.size, "Size of the viewer's window, as 1600x1000");
+    app.add_option("--budget", view.budgetMillions, "Points drawn at most, in millions")->check(CLI::Range(1, 2000));
+    app.add_option("--script", view.script, "Play a scenario in the viewer and record it (docs/CAPTURE.md)");
+    app.add_option("--record", view.recordDirectory, "Where the images of --script go");
+#endif
+    CLI11_PARSE(app, argc, argv);
+    if (config.verbose) Logger::setLevel(LogLevel::DEBUG);
+    try {
+        if (config.output.empty() && !config.info && !config.stats) {
+#ifdef SCANFORGE_VIEWER
+            view.input = config.input;
+            return scanforge::viewer::run(view);
+#else
+            std::println(std::cerr, "This build of ScanForge has no viewer. Try --info, --stats or --output.\n\n{}", app.help());
+            return 2;
+#endif
+        }
+        if (config.input.empty()) {
+            Log::error("An input is needed with --output, --info or --stats");
+            return 2;
+        }
+        return process(config);
+    } catch (const std::exception& error) {
+        Log::error("{}", error.what());
+        return 1;
+    }
 }

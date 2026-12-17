@@ -1,111 +1,81 @@
-# ScanForge Library
-
-set(LIBRARY_NAME scanforge)
-
-# Collect all header files
-file(GLOB_RECURSE HEADER_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
-)
-
-# Collect all source files (for now just headers)
-set(SOURCE_FILES
-    # Add .cpp files here when needed
-)
-
-# Create the library
-add_library(${LIBRARY_NAME} INTERFACE)
-
-# Set the library properties
-target_include_directories(${LIBRARY_NAME} 
-    INTERFACE 
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-        $<INSTALL_INTERFACE:include>
-)
-
-# Link to project options and warnings (only for build, not exported)
-target_link_libraries(${LIBRARY_NAME} 
-    INTERFACE 
-        $<BUILD_INTERFACE:project_options>
-        $<BUILD_INTERFACE:project_warnings>
-)
-
-# Set C++23 features
-target_compile_features(${LIBRARY_NAME} INTERFACE cxx_std_23)
-
-# Platform-specific libraries
-if(WIN32)
-    # Windows-specific libraries if needed
-elseif(ANDROID)
-    # Android-specific libraries if needed
-elseif(APPLE)
-    # macOS-specific libraries if needed
-elseif(UNIX)
-    # Linux-specific libraries if needed
-    target_link_libraries(${LIBRARY_NAME} INTERFACE pthread)
-endif()
-
-# Set library version
-set_target_properties(${LIBRARY_NAME} PROPERTIES
-    VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
-    EXPORT_NAME ScanForge
-)
-
-# Create an alias for the library
-add_library(ScanForge::${LIBRARY_NAME} ALIAS ${LIBRARY_NAME})
-
-# Installation
+# The ScanForge library: the module `scanforge` and its partitions.
 include(GNUInstallDirs)
 
-# Install the headers
-install(
-    DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scanforge
-    FILES_MATCHING 
-    PATTERN "*.hpp"
-    PATTERN "*.h"
-)
+# LAZ compression (Apache 2.0): its sources are compiled into the library, so that nothing else has to be installed.
+CPMAddPackage(
+    NAME lazperf
+    GITHUB_REPOSITORY hobuinc/laz-perf
+    GIT_TAG b7bbe26109dc986f42d4fc80b8de3d2b6ca634ce # 3.4.0
+    DOWNLOAD_ONLY YES)
+# laz-perf 3.4.0 reads past the end of a damaged chunk, and believes the sizes it finds there: clouds come from the network here.
+# The two places are corrected in a copy; a version where they differ stops the configuration.
+set(LAZPERF_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lazperf-checked")
+file(COPY "${lazperf_SOURCE_DIR}/cpp/lazperf" DESTINATION "${LAZPERF_DIRECTORY}")
+file(READ "${lazperf_SOURCE_DIR}/cpp/lazperf/streams.hpp" LAZPERF_STREAMS)
+set(LAZPERF_CHECKED "${LAZPERF_STREAMS}")
+string(REPLACE "return buf[idx++];" "return idx < buf.size() ? buf[idx++] : static_cast<unsigned char>(0);" LAZPERF_CHECKED "${LAZPERF_CHECKED}")
+string(REPLACE "buf.resize(bytes);" "if (bytes > (size_t(1) << 28)) throw std::runtime_error(\"a LAZ layer of an impossible size\");\n        buf.resize(bytes);"
+    LAZPERF_CHECKED "${LAZPERF_CHECKED}")
+string(REPLACE "#include <vector>" "#include <vector>\n#include <stdexcept>" LAZPERF_CHECKED "${LAZPERF_CHECKED}")
+string(FIND "${LAZPERF_CHECKED}" "idx < buf.size()" LAZPERF_FIRST)
+string(FIND "${LAZPERF_CHECKED}" "impossible size" LAZPERF_SECOND)
+if(LAZPERF_FIRST EQUAL -1 OR LAZPERF_SECOND EQUAL -1)
+    message(FATAL_ERROR "laz-perf changed: check its MemoryStream, then this correction")
+endif()
+file(CONFIGURE OUTPUT "${LAZPERF_DIRECTORY}/lazperf/streams.hpp" CONTENT "${LAZPERF_CHECKED}" @ONLY)
+file(GLOB LAZPERF_SOURCES CONFIGURE_DEPENDS "${LAZPERF_DIRECTORY}/lazperf/*.cpp" "${LAZPERF_DIRECTORY}/lazperf/detail/*.cpp")
+set_source_files_properties(${LAZPERF_SOURCES} PROPERTIES CXX_SCAN_FOR_MODULES OFF
+    COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w;-fwrapv>")
 
-# Install the library
-install(
-    TARGETS ${LIBRARY_NAME}
-    EXPORT ScanForgeTargets
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+add_library(scanforge STATIC)
+add_library(ScanForge::scanforge ALIAS scanforge)
+target_sources(scanforge
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES
+            scanforge.cppm
+            core/Logger.cppm
+            core/PointCloudTypes.cppm
+            core/Geometry.cppm
+            core/Points.cppm
+            core/Json.cppm
+            io/Bytes.cppm
+            io/Compression.cppm
+            formats/LZFCodec.cppm
+            formats/PCDProcessor.cppm
+            formats/LASProcessor.cppm
+            formats/Las.cppm
+            sources/Source.cppm
+            sources/Octree.cppm
+    PRIVATE
+        io/Bytes.cpp
+        io/Compression.cpp
+        formats/Las.cpp
+        formats/Flat.cpp
+        formats/Writers.cpp
+        sources/Crs.cpp
+        sources/Copc.cpp
+        sources/Ept.cpp
+        sources/Tiles3D.cpp
+        sources/Potree.cpp
+        sources/Octree.cpp
+        sources/Open.cpp
+        ${LAZPERF_SOURCES})
+set_target_properties(scanforge PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON EXPORT_NAME scanforge)
+target_compile_features(scanforge PUBLIC cxx_std_23)
+target_include_directories(scanforge SYSTEM PRIVATE "${LAZPERF_DIRECTORY}")
+target_link_libraries(scanforge
+    PUBLIC Threads::Threads
+    PRIVATE $<BUILD_INTERFACE:project_options> $<BUILD_INTERFACE:project_warnings> ${CMAKE_DL_LIBS})
+
+install(TARGETS scanforge EXPORT ScanForgeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+    FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scanforge)
+install(EXPORT ScanForgeTargets FILE ScanForgeTargets.cmake NAMESPACE ScanForge::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge CXX_MODULES_DIRECTORY modules)
 
-# Export the targets
-install(
-    EXPORT ScanForgeTargets
-    FILE ScanForgeTargets.cmake
-    NAMESPACE ScanForge::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge
-)
-
-# Create config file
 include(CMakePackageConfigHelpers)
-
-configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ScanForgeConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfig.cmake"
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge
-)
-
-write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfigVersion.cmake"
-    VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion
-)
-
-install(
-    FILES
-        "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfig.cmake"
-        "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfigVersion.cmake"
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge
-)
-
-# Add a custom target to show all header files in IDE
-add_custom_target(${LIBRARY_NAME}_headers SOURCES ${HEADER_FILES})
+configure_package_config_file("${PROJECT_SOURCE_DIR}/cmake/ScanForgeConfig.cmake.in" "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfig.cmake"
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfigVersion.cmake" VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/ScanForgeConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ScanForge)

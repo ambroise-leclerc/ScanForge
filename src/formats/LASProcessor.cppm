@@ -1,26 +1,13 @@
-#pragma once
+export module scanforge:lasprocessor;
 
-#include "PointCloudTypes.hpp"
-#include "tooling/Logger.hpp"
+import std.compat;
+import :log;
+import :types;
+import :points;
+import :las;
 
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <memory>
-#include <optional>
-#include <ranges>
-#include <span>
-#include <string>
-#include <vector>
-
-namespace scanforge {
-using namespace tooling;
-using Log = scanforge::tooling::Log;
+export namespace scanforge {
+using tooling::Log;
 
 /**
  * @brief LAS (LASer) file processor supporting LAS 1.2/1.3/1.4 formats
@@ -237,7 +224,7 @@ class LASProcessor {
         }
 
         // Software identifier
-        std::string software = "ScanForge v1.0.0";
+        std::string software = "ScanForge v2.0.0";
         std::ranges::copy(software | std::views::take(31), header.generatingSoftware.begin());
 
         // Creation date (current date)
@@ -395,68 +382,40 @@ class LASProcessor {
             return false;
         }
 
-        uint64_t numPoints = header.getTotalPointCount();
+        const uint64_t numPoints = header.getTotalPointCount();
+        las::Header layout;
+        layout.format = static_cast<uint8_t>(header.pointDataRecordFormat);
+        layout.recordLength = header.pointDataRecordLength;
+        layout.scale = {header.xScaleFactor, header.yScaleFactor, header.zScaleFactor};
+        layout.offset = {header.xOffset, header.yOffset, header.zOffset};
+        if (layout.format & 0xC0) {
+            Log::error("This file is compressed (LAZ): open it with openSource()");
+            return false;
+        }
+        file.seekg(0, std::ios::end);
+        const auto available = static_cast<uint64_t>(file.tellg()) - header.offsetToPointData;
+        file.seekg(header.offsetToPointData);
+        if (layout.recordLength == 0 || numPoints > available / layout.recordLength) {
+            Log::error("The LAS file is truncated: its header announces {} points", numPoints);
+            return false;
+        }
+        std::vector<uint8_t> records(numPoints * layout.recordLength);
+        file.read(reinterpret_cast<char*>(records.data()), static_cast<std::streamsize>(records.size()));
+        const auto points = las::decodeRecords(records, numPoints, layout);
+        if (!points) {
+            Log::error("{}", points.error());
+            return false;
+        }
+
         pointCloud.points.reserve(numPoints);
         pointCloud.width = static_cast<uint32_t>(numPoints);
         pointCloud.height = 1;
         pointCloud.is_dense = true;
-
-        // Read points based on format
-        for (uint64_t i = 0; i < numPoints; ++i) {
-            LASPoint lasPoint;
-            if (!readPointRecord(file, header, lasPoint)) {
-                Log::error("Failed to read point {} of {}", i, numPoints);
-                return false;
-            }
-
-            // Convert to PointXYZRGB
-            PointXYZRGB point(lasPoint.position, lasPoint.color);
-            pointCloud.push_back(point);
+        for (size_t i = 0; i < points->size(); ++i) {
+            const auto& p = points->positions[i];
+            const auto c = points->rgb.empty() ? 0xFFFFFFU : points->rgb[i];
+            pointCloud.push_back({static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z), static_cast<uint8_t>(c), static_cast<uint8_t>(c >> 8), static_cast<uint8_t>(c >> 16)});
         }
-
-        return true;
-    }
-
-    bool readPointRecord(std::ifstream& file, const LASHeader& header, LASPoint& point) {
-        // Read base point data (common to all formats)
-        int32_t x, y, z;
-        if (!readBinary(file, x) || !readBinary(file, y) || !readBinary(file, z)) {
-            return false;
-        }
-
-        // Apply scale and offset
-        point.position.x = static_cast<float>(x * header.xScaleFactor + header.xOffset);
-        point.position.y = static_cast<float>(y * header.yScaleFactor + header.yOffset);
-        point.position.z = static_cast<float>(z * header.zScaleFactor + header.zOffset);
-
-        // Read intensity, return info, classification, etc.
-        if (!readBinary(file, point.intensity) || !readBinary(file, point.returnInfo) || !readBinary(file, point.classification) || !readBinary(file, point.scanAngle) ||
-            !readBinary(file, point.userData) || !readBinary(file, point.pointSourceID)) {
-            return false;
-        }
-
-        // Read GPS time if present
-        if (header.hasGPSTime()) {
-            if (!readBinary(file, point.gpsTime))
-                return false;
-        }
-
-        // Read RGB if present
-        if (header.hasRGB()) {
-            uint16_t r, g, b;
-            if (!readBinary(file, r) || !readBinary(file, g) || !readBinary(file, b)) {
-                return false;
-            }
-            // Convert from 16-bit to 8-bit
-            point.color = RGB(static_cast<uint8_t>(r >> 8), static_cast<uint8_t>(g >> 8), static_cast<uint8_t>(b >> 8));
-        }
-
-        // Read NIR if present (Format 8 and 10)
-        if (static_cast<uint8_t>(header.pointDataRecordFormat) == 8 || static_cast<uint8_t>(header.pointDataRecordFormat) == 10) {
-            if (!readBinary(file, point.nearInfrared))
-                return false;
-        }
-
         return true;
     }
 

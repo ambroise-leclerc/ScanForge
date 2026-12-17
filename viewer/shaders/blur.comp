@@ -1,0 +1,35 @@
+#version 460
+// The pyramid behind the glass, the glow and the depth of field: down by thirteen taps, up by a tent.
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant, scalar) uniform Push { Frame frame; uint up; } push;
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1) uniform sampler2D wider;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D target;
+
+void main() {
+    const ivec2 size = imageSize(target), p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    const vec2 uv = (vec2(p) + 0.5) / vec2(size);
+    if (push.up >= 2u) {
+        const vec2 t = 1.0 / vec2(textureSize(wider, 0));
+        vec4 c = texture(wider, uv) * 4.0;
+        c += (texture(wider, uv + vec2(t.x, 0)) + texture(wider, uv - vec2(t.x, 0)) + texture(wider, uv + vec2(0, t.y)) + texture(wider, uv - vec2(0, t.y))) * 2.0;
+        c += texture(wider, uv + t) + texture(wider, uv - t) + texture(wider, uv + vec2(t.x, -t.y)) + texture(wider, uv + vec2(-t.x, t.y));
+        imageStore(target, p, mix(texture(source, uv), c / 16.0, 0.62));
+        return;
+    }
+    const vec2 t = 1.0 / vec2(textureSize(source, 0));
+    vec4 sum = vec4(0.0);
+    const vec3 taps[13] = vec3[](vec3(0, 0, 0.125), vec3(-1, -1, 0.125), vec3(1, -1, 0.125), vec3(-1, 1, 0.125), vec3(1, 1, 0.125), vec3(-2, 0, 0.0625), vec3(2, 0, 0.0625),
+                                 vec3(0, -2, 0.0625), vec3(0, 2, 0.0625), vec3(-2, -2, 0.03125), vec3(2, -2, 0.03125), vec3(-2, 2, 0.03125), vec3(2, 2, 0.03125));
+    for (int i = 0; i < 13; ++i) {
+        vec4 c = texture(source, uv + taps[i].xy * t);
+        // The first step leaves in the alpha what is brighter than white: the glow.
+        if (push.up == 0u) c.a = min(max(max(c.r, max(c.g, c.b)) - 1.0, 0.0), 8.0);
+        c.rgb = min(c.rgb, vec3(4.0));
+        sum += c * taps[i].z;
+    }
+    imageStore(target, p, sum);
+}

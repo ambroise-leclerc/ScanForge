@@ -3,10 +3,11 @@
  */
 
 #include <catch2/catch_all.hpp>
-#include "PCDProcessor.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+import scanforge;
 
 using namespace std;
 using namespace scanforge;

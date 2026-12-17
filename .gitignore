@@ -89,3 +89,6 @@ local.properties
 
 # Custom
 *_old.*
+
+# Working files of the WebFront developer environment
+viewer/.webfront/
