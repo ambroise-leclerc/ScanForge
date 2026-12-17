@@ -61,8 +61,7 @@ jobs:
   windows:
     name: Windows, MSVC (library and command line)
     runs-on: windows-latest
-    # The viewer is for Linux; the library uses nothing else than standard C++, and this job says whether MSVC agrees.
-    continue-on-error: true
+    # The viewer is for Linux only.
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1

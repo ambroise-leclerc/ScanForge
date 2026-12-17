@@ -143,7 +143,7 @@ monde : ScanForge leur demande peu à la fois, et une scène française met une 
 ## Limites
 
 - La fenêtre n'existe que sous Linux, essayée avec une seule carte (AMD Radeon AI PRO R9700) et le pilote logiciel lavapipe. Windows a la bibliothèque et la
-  ligne de commande, que la CI compile à titre d'essai.
+  ligne de commande, testées en CI avec MSVC, pour les fichiers locaux seulement : les URL demandent libcurl, chargée sous Linux et macOS.
 - WebFront 1.6.0 est figé sur la tête de sa branche de publication tant que son étiquette n'existe pas.
 - Les gestes tactiles, du stylet et du pavé sont gérés mais n'ont pas été essayés sur un appareil.
 - L'interface demande un affichage qui passe la vérification de superposition de WebFront ; sinon le programme dit pourquoi et s'arrête.

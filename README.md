@@ -188,7 +188,7 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
 ## Limits
 
 - The window exists on Linux only, and was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. Windows has the
-  library and the command line, which CI compiles as an experiment.
+  library and the command line, tested in CI with MSVC, for local files only: URLs need libcurl, which is loaded on Linux and macOS.
 - WebFront 1.6.0 is pinned to the head of its release branch until it is tagged.
 - Touch, pen and touchpad gestures are handled but were not tried on a device.
 - The interface needs a display that passes WebFront's check of the overlay; otherwise the program says why and stops.
