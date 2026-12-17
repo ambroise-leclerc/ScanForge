@@ -24,8 +24,11 @@ if(LAZPERF_FIRST EQUAL -1 OR LAZPERF_SECOND EQUAL -1)
 endif()
 file(CONFIGURE OUTPUT "${LAZPERF_DIRECTORY}/lazperf/streams.hpp" CONTENT "${LAZPERF_CHECKED}" @ONLY)
 file(GLOB LAZPERF_SOURCES CONFIGURE_DEPENDS "${LAZPERF_DIRECTORY}/lazperf/*.cpp" "${LAZPERF_DIRECTORY}/lazperf/detail/*.cpp")
-set_source_files_properties(${LAZPERF_SOURCES} PROPERTIES CXX_SCAN_FOR_MODULES OFF
-    COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w;-fwrapv>")
+# Apart from the library, whose warnings are errors: this code is not ours.
+add_library(scanforge_lazperf OBJECT ${LAZPERF_SOURCES})
+set_target_properties(scanforge_lazperf PROPERTIES CXX_SCAN_FOR_MODULES OFF POSITION_INDEPENDENT_CODE ON)
+target_include_directories(scanforge_lazperf PRIVATE "${LAZPERF_DIRECTORY}")
+target_compile_options(scanforge_lazperf PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fwrapv>)
 
 add_library(scanforge STATIC)
 add_library(ScanForge::scanforge ALIAS scanforge)
@@ -59,7 +62,7 @@ target_sources(scanforge
         sources/Potree.cpp
         sources/Octree.cpp
         sources/Open.cpp
-        ${LAZPERF_SOURCES})
+        $<TARGET_OBJECTS:scanforge_lazperf>)
 set_target_properties(scanforge PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON EXPORT_NAME scanforge)
 target_compile_features(scanforge PUBLIC cxx_std_23)
 target_include_directories(scanforge SYSTEM PRIVATE "${LAZPERF_DIRECTORY}")
