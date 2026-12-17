@@ -1,0 +1,28 @@
+# The dock, and the sheets that change shape; the glass is drawn by the engine under transparent HTML.
+open ign:647000,6861000,650000,6864000
+wait 14
+settle 40
+js window.sweep=(a,b,s)=>{const d=document.querySelector('.dock');const t0=performance.now();const f=()=>{const t=Math.min(1,(performance.now()-t0)/s);d.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:a+(b-a)*(t*t*(3-2*t)),clientY:908}));if(t<1)requestAnimationFrame(f)};f()}
+begin glass 30
+js sweep(560,1050,1400)
+wait 1.5
+js sweep(1050,700,900)
+wait 1.0
+js document.getElementById('dock-colours').click()
+wait 1.3
+js document.getElementById('dock-light').click()
+wait 1.1
+js document.getElementById('theme-1').click()
+wait 1.2
+js document.getElementById('theme-4').click()
+wait 1.2
+js document.getElementById('dock-slice').click()
+wait 1.2
+js document.getElementById('dock-light').click()
+wait 0.6
+js document.getElementById('theme-0').click()
+wait 0.8
+js document.getElementById('dock-light').click()
+js document.querySelector('.dock').dispatchEvent(new PointerEvent('pointerout',{bubbles:true}))
+wait 0.8
+end

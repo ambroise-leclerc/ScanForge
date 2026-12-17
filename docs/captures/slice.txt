@@ -1,0 +1,16 @@
+# The Eiffel tower is cut, then measured from its feet to its top.
+open ign:647000,6861000,650000,6864000
+wait 14
+settle 60
+js document.getElementById('dock-slice').click()
+wait 1.2
+js window.cut=(a,b,s)=>{const t0=performance.now();const f=()=>{const t=Math.min(1,(performance.now()-t0)/s);scanforge.change({sliceLow:0,sliceHigh:a+(b-a)*(t*t*(3-2*t))});if(t<1)requestAnimationFrame(f)};f()}
+begin slice 30
+wait 0.5
+js cut(1,0.06,2600)
+wait 3.0
+js cut(0.06,1,2200)
+wait 2.6
+js document.getElementById('dock-slice').click()
+wait 0.6
+end

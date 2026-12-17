@@ -1,0 +1,23 @@
+# From the gallery to the Mont-Saint-Michel, then its colours change from the centre outwards.
+wait 4.5
+begin hero 30
+wait 0.8
+js dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))
+wait 0.8
+js dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}))
+wait 0.9
+js document.getElementById('place-mont-saint-michel').click()
+wait 8.2
+drag 900 640 560 600 1.5
+wait 0.7
+js document.getElementById('dock-colours').click()
+wait 1.0
+js document.getElementById('mode-3').click()
+wait 2.0
+js document.getElementById('mode-7').click()
+wait 2.0
+js document.getElementById('mode-0').click()
+wait 1.6
+js document.getElementById('dock-colours').click()
+wait 0.5
+end

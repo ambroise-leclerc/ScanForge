@@ -4,110 +4,50 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-ScanForge is a modern C++23 point cloud processing library that provides a uniform interface for loading and saving point cloud data. The library is header-only and currently supports PCD (Point Cloud Data) format with ASCII, Binary, and Binary Compressed variants.
+ScanForge reads, converts, streams and shows point clouds. It is written in C++23 with modules (`import std;`, `import scanforge;`):
 
-## Build System & Commands
+- **the library** (`src/`, module `scanforge`): LAS, LAZ, COPC, EPT, 3D Tiles, Potree 2, PCD, PLY, E57, text; an in-memory octree and its writers;
+- **the command line** (`app/`): information, statistics, conversion;
+- **the viewer** (`viewer/`, module `scanforge.viewer`, Linux only): a Vulkan compute engine under a WebFront 1.6 page, opened when no
+  output nor question is given.
 
-### Primary Build Commands
+## Build and test
+
 ```bash
-# Standard build process
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build .
-
-# Run tests
-ctest --verbose
-# Or use the custom target:
-cmake --build . --target run_tests
-
-# Windows-specific build (MSVC)
-cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-
-# Linux with specific GCC version
-cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release    # GCC 16.1 and Ninja: needed by `import std;`
+cmake --build build
+ctest --test-dir build --output-on-failure                 # run from anywhere; the tests run at the root of the project
+build/bin/scanforgeUnitTests "The viewer draws*"           # one test
 ```
 
-### Test Execution
-- Unit tests are built with Catch2 framework
-- Test executable: `scanforgeUnitTests`
-- Test data is automatically copied from `tests/data/` to build directory
-- Individual tests are discoverable via Catch2's CTest integration
+- `-DSCANFORGE_BUILD_VIEWER=OFF` builds the library, the command line and their tests without GTK, Vulkan nor WebFront.
+- `cmake/Cache.cmake` compiles through cppmcache (the one installed, else a pinned release that it downloads and checks). `cppmcache -s` tells why
+  something was not cached. ccache does not cache modules.
+- `-DWARNINGS_AS_ERRORS=OFF -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"` for the sanitizers. Warnings are errors otherwise.
+- `-DCPM_WebFront_SOURCE=/path/to/WebFront` uses a local checkout. `SCANFORGE_WEBFRONT_TAG` pins the version.
 
-## Architecture & Code Structure
+## Architecture
 
-### Core Components
-
-**Header-Only Library Design**: The library is interface-only (no .cpp files), implemented entirely in headers located in `src/`.
-
-**Key Classes**:
-- `PCDLoader` (`src/PCDLoader.hpp`): Main PCD file loader supporting multiple formats
-- `PointCloud<T>` (`src/PointCloudTypes.hpp`): Generic point cloud container
-- `Point3D`, `RGB`, `PointXYZRGB`: Point type definitions
-- `LZFCodec` (`src/LZFCodec.hpp`): LZF compression/decompression for binary compressed PCD files
-- `Logger` (`src/tooling/Logger.hpp`): Logging utilities
-
-### Project Structure
 ```
-src/                    # Core library headers
-├── PCDLoader.hpp       # PCD file loading logic
-├── PointCloudTypes.hpp # Point and cloud data structures
-├── LZFCodec.hpp        # LZF compression support
-└── tooling/
-    └── Logger.hpp      # Logging utilities
-
-app/                    # CLI application
-├── main.cpp           # Command-line interface
-└── CMakeLists.txt
-
-tests/                  # Test suite
-├── UnitTests/         # Catch2-based unit tests
-│   ├── MainTest.cpp
-│   ├── LzfDecompressorTest.cpp
-│   └── PointCloudTypesTest.cpp
-└── data/              # Test data files (PCD samples)
+src/core      :log :types :geometry :points :json
+src/io        :bytes (files, HTTP through libcurl loaded at run time, disk cache) :compression (zstd, brotli)
+src/formats   :las (LAS/LAZ codec) :pcd :lasprocessor :lzf; Flat.cpp (PLY, text, E57), Writers.cpp (COPC, EPT, 3D Tiles, PLY)
+src/sources   :source (NodeSource, openSource) :octree; Copc, Ept, Tiles3D, Potree, Open (composition, IGN LiDAR HD)
+viewer/src    :camera :scene (streaming, levels of detail) :engine (Vulkan) :catalogue; Backend.cpp links them; Ortho.cpp colours from photographs
+viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront
+viewer/ui     the page, in TypeScript and React; viewer/generated/ScanForgeUI.hpp is written by `wf embed ScanForgeUI`
+viewer/shaders        compute shaders, embedded with #embed; frame.glsl and Engine.cpp describe the same structures
 ```
 
-### Dependencies & Requirements
+Rules that are easy to break:
 
-**Compiler Requirements**: C++23 with modules support required
-- GCC 14+, Clang 17+, or MSVC 2022 (17.8+)
-- CMake 4.0+ for full C++23 modules support
+- **`Host.cpp` is compiled without modules** (`CXX_SCAN_FOR_MODULES OFF`): GCC 16 crashes on WebFront's senders with `-fmodules`. It sees the engine only
+  through `Backend.hpp`, ordinary C++ that both sides include. `Backend::create` is defined in `Create.cpp`, which belongs to no module.
+- **A change of `viewer/ui/` needs `wf check` and `wf embed ScanForgeUI`**, and the generated header is committed.
+- The fields of `Telemetry` and of the structures of `Host.cpp` are read by position in `viewer/ui/bridge.ts`.
+- `FrameData` (Engine.cpp) and `Frame` (frame.glsl) must match byte for byte (scalar layout).
+- Data come from the network: every reader checks its bounds and returns `std::expected`; add a damaged file to `FormatsTest.cpp` for a new one.
+- One thread draws and owns the scene; everything else posts to it (`ViewerBackend::post`).
 
-**External Dependencies**: 
-- Catch2 (automatically fetched via CPM for tests)
-- No runtime dependencies - header-only library
-
-### Development Patterns
-
-**Namespace**: All code lives in `scanforge` namespace, with `tooling` sub-namespace for utilities.
-
-**Error Handling**: Uses return values and validation methods (e.g., `PCDHeader::isValid()`) rather than exceptions.
-
-**Platform Support**: Cross-platform design with Windows, Linux, macOS, and Android support built into CMake configuration.
-
-**CMake Modules**: Extensive use of custom CMake modules in `cmake/` directory for project configuration, warnings, sanitizers, and static analysis.
-
-## Key APIs
-
-### Loading Point Clouds
-```cpp
-PCDLoader loader;
-auto [header, cloud] = loader.loadPCD("input.pcd");
-if (header.isValid() && header.hasXYZ()) {
-    // Process point cloud
-}
-```
-
-### Point Cloud Operations
-```cpp
-PointCloud<PointXYZRGB> cloud;
-auto [min_pt, max_pt] = cloud.getBoundingBox();
-cloud.push_back(PointXYZRGB{...});
-```
-
-## Testing Strategy
-
-- Unit tests use Catch2 v3.4.0 with automatic test discovery
-- Test data includes various PCD file formats in `tests/data/`
-- Tests are registered individually with CTest for granular execution
-- Working directory set to project root for test data access
+Errors are returned (`io::Result<T>`, that is `std::expected<T, std::string>`), not thrown, in the library. Names: `UpperCamelCase` types, `lowerCamelCase`
+functions and variables (CONTRIBUTING.md).
