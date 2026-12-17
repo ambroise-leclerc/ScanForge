@@ -4,8 +4,7 @@
 
 **Billions of points, one window, pure C++.**
 
-A streaming point cloud viewer whose scene is drawn by Vulkan and whose interface is a web page laid over it,<br>
-a converter for the formats that matter, and a C++23 library made of modules.
+A streaming point cloud converter for the formats that matter with a Vulkan viewer in C++23 with Modules.
 
 [Français](docs/README.fr.md) · [See it](#see-it) · [Build](#build) · [Formats](#formats) · [How it works](#how-it-works) · [Open data](#the-open-data-of-the-gallery)
 
