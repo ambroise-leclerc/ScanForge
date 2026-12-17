@@ -228,18 +228,10 @@ class LASProcessor {
         std::ranges::copy(software | std::views::take(31), header.generatingSoftware.begin());
 
         // Creation date (current date)
-        auto now = std::chrono::system_clock::now();
-        auto time_t = std::chrono::system_clock::to_time_t(now);
-        
-        // Use platform-specific safe time functions
-        std::tm tm{};
-#ifdef _WIN32
-        localtime_s(&tm, &time_t);
-#else
-        tm = *std::localtime(&time_t);
-#endif
-        header.creationYear = static_cast<uint16_t>(tm.tm_year + 1900);
-        header.creationDayOfYear = static_cast<uint16_t>(tm.tm_yday + 1);
+        const auto today = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
+        const std::chrono::year_month_day date{today};
+        header.creationYear = static_cast<uint16_t>(static_cast<int>(date.year()));
+        header.creationDayOfYear = static_cast<uint16_t>((today - std::chrono::sys_days{date.year() / 1 / 1}).count() + 1);
 
         return header;
     }
