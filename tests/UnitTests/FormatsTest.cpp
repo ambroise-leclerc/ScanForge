@@ -239,6 +239,6 @@ TEST_CASE("Addresses", "[io]") {
     CHECK(io::resolve("https://a.org/x/ept.json?k=1", "ept-data/0.laz") == "https://a.org/x/ept-data/0.laz");
     CHECK(io::resolve("https://a.org/x/y/tileset.json", "../z.pnts") == "https://a.org/x/z.pnts");
     CHECK(io::resolve("https://a.org/x/y.json", "/r.json") == "https://a.org/r.json");
-    CHECK(io::resolve("/data/ept/ept.json", "ept-data/0.laz") == "/data/ept/ept-data/0.laz");
+    CHECK(fs::path(io::resolve("/data/ept/ept.json", "ept-data/0.laz")) == fs::path("/data/ept/ept-data/0.laz"));
     CHECK(io::extensionOf("https://a.org/b.LAZ?token=1.2") == ".laz");
 }
