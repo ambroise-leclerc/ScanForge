@@ -4,8 +4,7 @@
 
 **Des milliards de points, une fenêtre, du pur C++.**
 
-Une visionneuse de nuages de points en flux, dont la scène est dessinée par Vulkan et dont l'interface est une page web posée dessus,<br>
-un convertisseur pour les formats qui comptent, et une bibliothèque C++23 faite de modules.
+Un convertisseur de nuages de points pour les formats qui comptent avec une visionneuse Vulkan.
 
 [English](../README.md) · [En images](#en-images) · [Compiler](#compiler) · [Formats](#formats) · [Comment ça marche](#comment-ça-marche) · [Données ouvertes](#les-données-ouvertes-de-la-galerie)
 
