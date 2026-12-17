@@ -70,6 +70,11 @@ target_link_libraries(scanforge
     PUBLIC Threads::Threads
     PRIVATE $<BUILD_INTERFACE:project_options> $<BUILD_INTERFACE:project_warnings> ${CMAKE_DL_LIBS})
 
+if(MSVC)
+    # std::getenv is standard; what MSVC proposes instead is not.
+    target_compile_definitions(scanforge PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 install(TARGETS scanforge EXPORT ScanForgeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scanforge)
