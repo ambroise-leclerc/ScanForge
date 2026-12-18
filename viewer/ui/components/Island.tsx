@@ -88,18 +88,6 @@ const readRate = (f: ArrayLike<number>) => f[T.presented] ? `${number(f[T.fps])}
 
 export function Island() {
     const {cloud, opening, island, device, gallery} = useStore((s) => s);
-    const [frozen, setFrozen] = useState(false);
-    const freeze = () => {
-        setFrozen(true);
-        // Two frames, so that the message is on the screen; then nothing of the page runs, and the scene goes on.
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-            void viewer.walk(0, 0, 0);
-            setTimeout(() => {
-                for (const end = performance.now() + 2000; performance.now() < end;);
-                setFrozen(false);
-            }, 60);
-        }));
-    };
     const title = opening ? opening.title : cloud?.title || 'ScanForge';
     const shown = !gallery || opening;
     return <AnimatePresence>
@@ -122,7 +110,6 @@ export function Island() {
                         <div><dt>{t.device}</dt><dd>{device}</dd></div>
                         {cloud.credit && <div><dt>©</dt><dd>{cloud.credit}</dd></div>}
                     </dl>
-                    <button className={`freeze ${frozen ? 'on' : ''}`} id="freeze" onClick={freeze} disabled={frozen}><b>{frozen ? t.frozen : t.freeze}</b><small>{t.freezeHint}</small></button>
                 </motion.div>}
             </AnimatePresence>
         </Glass>}

@@ -28,7 +28,7 @@ scanforge releve.las -o releve.copc.laz    # une conversion : pas de fenêtre
 <td width="50%"><img src="media/glass.webp" alt="Le dock grossit sous le pointeur et ses feuilles changent de forme"><br><b>Un verre fait par le moteur.</b> Les panneaux sont du HTML transparent. La lumière qui se courbe et se trouble derrière eux est une passe Vulkan, qui reçoit leur contour à chaque image.</td>
 </tr>
 <tr>
-<td><img src="media/freeze.webp" alt="La scène continue de tourner pendant que la page est bloquée"><br><b>Bloquez la page, la scène continue.</b> Un bouton arrête le JavaScript deux secondes. Le geste se poursuit : il va de la fenêtre au moteur sans passer par la page.</td>
+<td><img src="media/measure.webp" alt="La hauteur de la tour Eiffel, mesurée en deux clics"><br><b>Deux clics, une hauteur.</b> Les mesures lisent la profondeur de la scène et y restent attachées. Les gestes vont de la fenêtre au moteur sans passer par la page : une page occupée ne les ralentit jamais.</td>
 <td><img src="media/slice.webp" alt="La tour Eiffel est coupée du sol au sommet"><br><b>Couper, mesurer, recolorer.</b> La coupe, les longueurs et les ondes de couleur sont dans la scène, avec sa profondeur.</td>
 </tr>
 </table>

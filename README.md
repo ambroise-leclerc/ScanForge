@@ -28,7 +28,7 @@ scanforge survey.las -o survey.copc.laz    # a conversion: no window
 <td width="50%"><img src="docs/media/glass.webp" alt="The dock magnifies under the pointer and its sheets change shape"><br><b>Glass made by the engine.</b> The panels are transparent HTML. The light that bends and blurs behind them is a Vulkan pass that receives their outline at each frame.</td>
 </tr>
 <tr>
-<td><img src="docs/media/freeze.webp" alt="The scene keeps turning while the page is blocked"><br><b>Block the page, the scene goes on.</b> A button stops the JavaScript for two seconds. The gesture continues: it goes from the window to the engine without asking the page.</td>
+<td><img src="docs/media/measure.webp" alt="The height of the Eiffel tower, measured with two clicks"><br><b>Two clicks, a height.</b> The measures read the depth of the scene and stay attached to it. The gestures go from the window to the engine without asking the page, so a busy page never slows them.</td>
 <td><img src="docs/media/slice.webp" alt="The Eiffel tower is cut from the ground to the top"><br><b>Cut, measure, recolour.</b> The slice, the lengths and the waves of colour are in the scene, with its depth.</td>
 </tr>
 </table>
