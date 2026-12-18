@@ -47,6 +47,8 @@ target_compile_options(scanforgeUnitTests PRIVATE
         -Wall -Wextra -Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:
         /W4>
+    # Catch2 counts its tests with __COUNTER__, which recent Clang reports under -Wpedantic.
+    $<$<CXX_COMPILER_ID:Clang>:-Wno-unknown-warning-option -Wno-c2y-extensions>
 )
 
 # Set test working directory to project root so test data paths work
