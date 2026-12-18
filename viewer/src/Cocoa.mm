@@ -97,6 +97,16 @@ std::expected<void, std::string> show(void* layerHandle, void* bufferHandle, std
     }
 }
 
+void mouse(void* handle, int step, double x, double y) {
+    NSWindow* window = (__bridge NSWindow*)handle;
+    static NSInteger number = 0;
+    const NSEventType type = step == 0 ? NSEventTypeLeftMouseDown : step == 1 ? NSEventTypeLeftMouseDragged : step == 2 ? NSEventTypeLeftMouseUp : NSEventTypeMouseMoved;
+    const NSPoint at = NSMakePoint(x, window.contentLayoutRect.size.height - y);
+    NSEvent* event = [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil
+                                     eventNumber:++number clickCount:1 pressure:step == 2 || step == 3 ? 0 : 1];
+    [NSApp postEvent:event atStart:NO];
+}
+
 std::expected<void, std::string> picture(void* handle, int& width, int& height, std::string& rgb) {
     @autoreleasepool {
         NSWindow* window = (__bridge NSWindow*)handle;

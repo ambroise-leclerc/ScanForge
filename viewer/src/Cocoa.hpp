@@ -17,6 +17,9 @@ void fullscreen(void* window, bool on);
 /// Copies an image of the card (an `id<MTLBuffer>`, rows of `width` BGRA pixels) into the next drawable of a `CAMetalLayer` and
 /// presents it; returns once the copy has completed. From the thread of the engine.
 std::expected<void, std::string> show(void* layer, void* buffer, std::uint32_t width, std::uint32_t height);
+/// Posts an event of the left button to the application, at a point of the content counted from its top left corner: AppKit
+/// routes it as one of the mouse. 0 press, 1 drag, 2 release, 3 move.
+void mouse(void* window, int step, double x, double y);
 /// The window as the system composes it, without its title bar: rows of red, green, blue.
 std::expected<void, std::string> picture(void* window, int& width, int& height, std::string& rgb);
 

@@ -57,6 +57,11 @@ class Desk {
 
     void opacity(double value) const { cocoa::opacity(window->nativeWindow(), value); }
     void fullscreen(bool on) const { cocoa::fullscreen(window->nativeWindow(), on); }
+    /// An event of the mouse given to AppKit, which routes it as one of the system: 0 press, 1 drag, 2 release, 3 move; in points.
+    [[nodiscard]] bool mouse(int step, double x, double y) const {
+        cocoa::mouse(window->nativeWindow(), step, x, y);
+        return true;
+    }
     std::expected<void, std::string> picture(int& width, int& height, std::string& rgb) const { return cocoa::picture(window->nativeWindow(), width, height, rgb); }
 
    private:

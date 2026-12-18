@@ -92,6 +92,8 @@ class Desk {
         if (void* top = toplevels && item ? item(toplevels(), 0) : nullptr)
             if (const auto call = on ? enter : leave) call(top);
     }
+    /// An event of the system's mouse: on Linux the compositor makes them, not the program (docs/CAPTURE.md).
+    [[nodiscard]] bool mouse(int /*step*/, double /*x*/, double /*y*/) const { return false; }
     /// The window as it is composed, page included: rows of red, green, blue.
     std::expected<void, std::string> picture(int& width, int& height, std::string& rgb) const {
         const auto image = window->renderContent();

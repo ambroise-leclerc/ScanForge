@@ -1039,6 +1039,8 @@ std::expected<void, std::string> Engine::render(const View& view, const Look& lo
         const auto since = [&](std::size_t i) { return stamps[i] > stamps[0] ? static_cast<double>(stamps[i] - stamps[0]) * static_cast<double>(v.tick) * 1e-6 : 0.0; };
         v.measured.pointsMs = since(1);
         v.measured.gpuMs = since(2);
+        // Metal dates a whole command buffer, not its middle: the time waited is then the best that is known.
+        if (v.measured.gpuMs <= 0) v.measured.gpuMs = v.measured.waitMs;
     }
     v.measured.samples = v.samples;
     t.fresh = false;

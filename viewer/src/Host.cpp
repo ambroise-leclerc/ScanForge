@@ -305,7 +305,7 @@ class Scenario {
     bool run(const std::string& command, const std::string& rest) {
         std::istringstream words(rest);
         std::vector<double> n;
-        if (command != "js" && command != "open" && command != "shot" && command != "begin" && command != "print")
+        if (command != "js" && command != "open" && command != "shot" && command != "begin" && command != "print" && command != "expect" && command != "press")
             for (double v; words >> v;) n.push_back(v);
         const auto given = [&](std::size_t count) { return n.size() >= count; };
         if (command == "open") backend.open(rest, "");
@@ -315,6 +315,30 @@ class Scenario {
         } else if (command == "print") {
             std::printf("%s\n", window.evaluate("String(" + rest + ")").value_or("no answer").c_str());
             std::fflush(stdout);
+        }
+        else if (command == "expect") {  // what the scenario proves: a failure ends it
+            const auto answer = window.evaluate("String(Boolean(" + rest + "))");
+            if (answer.value_or("") != "true") {
+                std::cerr << "not true: " << rest << '\n';
+                return false;
+            }
+        } else if (command == "press") {  // a click of the system's mouse on an element of the page, as a hand would
+            const auto where = window.evaluate("(() => { const r = document.querySelector('" + rest + "').getBoundingClientRect(); return (r.x + r.width / 2) + ' ' + (r.y + r.height / 2); })()");
+            double x = 0, y = 0;
+            if (!where || std::sscanf(where->c_str(), "%lf %lf", &x, &y) != 2) return false;
+            if (!desk.mouse(3, x, y)) return false;
+            idle(0.15);
+            static_cast<void>(desk.mouse(0, x, y));
+            idle(0.08);
+            static_cast<void>(desk.mouse(2, x, y));
+            idle(0.2);
+        } else if (command == "pull" && given(5)) {  // x0 y0 x1 y1 seconds: a drag of the system's mouse, routed by the window
+            if (!desk.mouse(3, n[0], n[1])) return false;
+            idle(0.15);
+            static_cast<void>(desk.mouse(0, n[0], n[1]));
+            glide(n[4], [&](double t) { static_cast<void>(desk.mouse(1, std::lerp(n[0], n[2], t), std::lerp(n[1], n[3], t))); });
+            static_cast<void>(desk.mouse(2, n[2], n[3]));
+            idle(0.2);
         }
         else if (command == "wait" && given(1)) idle(n[0]);
         else if (command == "settle" && given(1)) {
