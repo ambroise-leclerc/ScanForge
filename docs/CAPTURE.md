@@ -22,6 +22,8 @@ Recording is in real time: an animation shows the pace the window had. The image
 | `wheel <x> <y> <amount> <seconds>` | Scrolls at a place: negative goes closer |
 | `hover <x> <y>`, `click <x> <y>` | Moves the pointer, clicks |
 | `js <statement>` | Runs JavaScript in the page |
+| `expect <expression>` | Fails the scenario when the JavaScript expression is not true |
+| `press <selector>`, `pull <x0> <y0> <x1> <y1> <seconds>` | macOS: a click on an element, a drag, as events of the system's mouse that the window routes |
 | `print <expression>` | Writes its value on the standard output; `scanforge.frame()` gives the telemetry of the last image |
 
 Lines that start with `#` are comments. A scenario that fails stops the program with status 1 and the number of its line.

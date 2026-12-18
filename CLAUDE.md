@@ -8,13 +8,14 @@ ScanForge reads, converts, streams and shows point clouds. It is written in C++2
 
 - **the library** (`src/`, module `scanforge`): LAS, LAZ, COPC, EPT, 3D Tiles, Potree 2, PCD, PLY, E57, text; an in-memory octree and its writers;
 - **the command line** (`app/`): information, statistics, conversion;
-- **the viewer** (`viewer/`, module `scanforge.viewer`, Linux only): a Vulkan compute engine under a WebFront 1.6 page, opened when no
+- **the viewer** (`viewer/`, module `scanforge.viewer`, Linux and macOS): a Vulkan compute engine under a WebFront 1.6 page, opened when no
   output nor question is given.
 
 ## Build and test
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release    # GCC 16.1 and Ninja: needed by `import std;`
+# Clang and libc++ work too: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ (on macOS, the clang++ of Homebrew alone)
 cmake --build build
 ctest --test-dir build --output-on-failure                 # run from anywhere; the tests run at the root of the project
 build/bin/scanforgeUnitTests "The viewer draws*"           # one test
@@ -34,7 +35,8 @@ src/io        :bytes (files, HTTP through libcurl loaded at run time, disk cache
 src/formats   :las (LAS/LAZ codec) :pcd :lasprocessor :lzf; Flat.cpp (PLY, text, E57), Writers.cpp (COPC, EPT, 3D Tiles, PLY)
 src/sources   :source (NodeSource, openSource) :octree; Copc, Ept, Tiles3D, Potree, Open (composition, IGN LiDAR HD)
 viewer/src    :camera :scene (streaming, levels of detail) :engine (Vulkan) :catalogue; Backend.cpp links them; Ortho.cpp colours from photographs
-viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront
+viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront; DeskGtk.hpp and DeskCocoa.hpp are its two systems,
+                      Cocoa.mm the only Objective-C++ (AppKit, the copy of a frame into the Metal layer)
 viewer/ui     the page, in TypeScript and React; viewer/generated/ScanForgeUI.hpp is written by `wf embed ScanForgeUI`
 viewer/shaders        compute shaders, embedded with #embed; frame.glsl and Engine.cpp describe the same structures
 ```
@@ -47,6 +49,7 @@ Rules that are easy to break:
 - The fields of `Telemetry` and of the structures of `Host.cpp` are read by position in `viewer/ui/bridge.ts`.
 - `FrameData` (Engine.cpp) and `Frame` (frame.glsl) must match byte for byte (scalar layout).
 - Data come from the network: every reader checks its bounds and returns `std::expected`; add a damaged file to `FormatsTest.cpp` for a new one.
+- The shaders run on Metal through MoltenVK: no 64-bit atomics, no 64-bit integers. `tests/window.txt` is what CI plays in the macOS window.
 - One thread draws and owns the scene; everything else posts to it (`ViewerBackend::post`).
 
 Errors are returned (`io::Result<T>`, that is `std::expected<T, std::string>`), not thrown, in the library. Names: `UpperCamelCase` types, `lowerCamelCase`

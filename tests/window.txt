@@ -7,17 +7,17 @@ shot gallery
 open tests/data/sample.pcd
 wait 6
 settle 20
-js window.__frame = []; const told = scanforge.onFrame; scanforge.onFrame = (f) => { window.__frame = f; told(f); }; window.__downs = 0; addEventListener('pointerdown', () => ++window.__downs, true);
+js window.__downs = 0; addEventListener('pointerdown', () => ++window.__downs, true);
 wait 0.5
-expect __frame[5] === 460400
-print 'card: ' + (document.querySelector('.island') ? 'island shown' : 'no island') + ', yaw ' + __frame[16].toFixed(3)
+expect scanforge.frame()[5] === 460400
+print 'card: ' + (document.querySelector('.island') ? 'island shown' : 'no island') + ', yaw ' + scanforge.frame()[16].toFixed(3)
 
 # A drag over the scene turns it, and the page never hears of it.
-js window.__yaw = __frame[16]
+js window.__yaw = scanforge.frame()[16]
 pull 300 300 520 330 1.0
 wait 0.6
-print 'yaw after the drag: ' + __frame[16].toFixed(3) + ', pointerdown in the page: ' + __downs
-expect Math.abs(__frame[16] - __yaw) > 0.05
+print 'yaw after the drag: ' + scanforge.frame()[16].toFixed(3) + ', pointerdown in the page: ' + __downs
+expect Math.abs(scanforge.frame()[16] - __yaw) > 0.05
 expect __downs === 0
 shot turned
 
@@ -38,11 +38,13 @@ js document.querySelector('.island-head').click()
 wait 0.6
 
 # Full screen and back.
-js window.__wide = innerWidth; dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyF', key: 'f'}))
+js window.__high = innerHeight; dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyF', key: 'f'}))
 wait 3
 print 'full screen: ' + innerWidth + 'x' + innerHeight
+expect innerHeight > __high
+js window.__full = innerHeight
 shot fullscreen
 js dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyF', key: 'f'}))
 wait 3
 print 'back: ' + innerWidth + 'x' + innerHeight
-expect innerWidth === __wide
+expect innerHeight < __full

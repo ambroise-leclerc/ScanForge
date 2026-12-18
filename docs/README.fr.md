@@ -81,7 +81,8 @@ Non pris en charge : Draco, meshopt et le pavage implicite de 3D Tiles ; les mai
 
 ## Compiler
 
-Linux, avec GCC 16.1, CMake 4.0 ou plus récent et Ninja. Pour la visionneuse : GTK 4, WebKitGTK 6 et un pilote Vulkan 1.3 avec atomiques 64 bits.
+CMake 4.0 ou plus récent et Ninja, avec GCC 16.1 sous Linux ou le LLVM de Homebrew sous macOS. Pour la visionneuse : un pilote Vulkan 1.3 avec
+adresses de tampons ; GTK 4 et WebKitGTK 6 sous Linux, macOS 13.3 et MoltenVK sur un Mac.
 
 ```bash
 sudo apt install ninja-build pkg-config libwebkitgtk-6.0-dev libvulkan-dev glslc
@@ -90,6 +91,19 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 build/bin/scanforge
 ```
+
+Sous macOS, le Clang de Xcode n'a pas encore `import std;` : le compilateur est celui de Homebrew.
+
+```bash
+brew install llvm cmake ninja molten-vk vulkan-headers shaderc
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
+cmake --build build
+build/bin/scanforge
+```
+
+<img src="media/macos.webp" width="640" alt="La visionneuse sous macOS : un nuage coloré par la hauteur sous le panneau de verre des colorations">
+
+<sub>macOS 26 sur un runner de GitHub, dont la carte est virtuelle. Le moteur est le même, en Vulkan, au-dessus de Metal avec MoltenVK.</sub>
 
 `-DSCANFORGE_BUILD_VIEWER=OFF` ne compile que la bibliothèque et la ligne de commande.
 
@@ -109,7 +123,7 @@ SHA-256.
 ## Comment ça marche
 
 **La page ne voit jamais un point.** [WebFront](https://github.com/BareNative/WebFront) 1.6 prête au moteur une surface de la fenêtre et dessine la page
-par-dessus. Le moteur garde son fil, sa carte et son rythme ; ses images rejoignent la fenêtre en DMA-BUF, sans copie par le processeur. La page publie
+par-dessus. Le moteur garde son fil, sa carte et son rythme ; ses images rejoignent la fenêtre sans copie par le processeur : en DMA-BUF sous Linux, en tampon Metal que la carte copie dans le calque de la fenêtre sous macOS. La page publie
 les régions qui sont à elle, et tout autre geste va droit au moteur.
 
 **Les points sont dessinés par un shader de calcul**, en deux passes d'après [Schütz, Kerbl et Wimmer](https://arxiv.org/abs/2104.07526) : la plus proche
@@ -141,7 +155,10 @@ monde : ScanForge leur demande peu à la fois, et une scène française met une 
 
 ## Limites
 
-- La fenêtre n'existe que sous Linux, essayée avec une seule carte (AMD Radeon AI PRO R9700) et le pilote logiciel lavapipe. Windows a la bibliothèque et la
+- La fenêtre existe sous Linux et macOS. Sous Linux, elle a été essayée avec une seule carte (AMD Radeon AI PRO R9700) et le pilote logiciel lavapipe.
+  Sous macOS, seule la CI l'a ouverte, sur une carte virtuelle et un écran de 1024 points à l'échelle 1 : un vrai Mac, un écran Retina, un pavé tactile
+  et sa cadence n'ont pas été essayés. La page y est transparente grâce à une clé de `WKWebView` qui n'est pas une API publique (`drawsBackground`),
+  qu'une application de l'App Store ne pourrait pas employer. Windows a la bibliothèque et la
   ligne de commande, testées en CI avec MSVC, pour les fichiers locaux seulement : les URL demandent libcurl, chargée sous Linux et macOS.
 - WebFront 1.6.0 est figé sur la tête de sa branche de publication tant que son étiquette n'existe pas.
 - Les gestes tactiles, du stylet et du pavé sont gérés mais n'ont pas été essayés sur un appareil.
