@@ -2,7 +2,6 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 
 struct Glass {
     vec4 rect;      // x, y, width, height in pixels
@@ -14,12 +13,13 @@ struct Line {
     vec4 depths;    // view depth of both ends, width, dash
     vec4 colour;
 };
+layout(buffer_reference) readonly buffer Points;
 struct Node {
     vec3 origin;    // lowest corner, relative to the eye
     float spacing;
     vec3 extent;
     float fade;     // 0 when it just arrived, 1 once settled
-    uvec2 points;   // address of its points
+    Points points;
     uint count;
     uint finer;     // 4 bits per octant: how much closer than `spacing` the points are there, in half octaves
     uint depth;
@@ -40,7 +40,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Gl
 layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Lines { Line at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Words { uint at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Depths { uint at[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Sums { uint64_t at[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Sums { uint at[]; };  // red, green, blue, weight
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Pixels { uint at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Readback { uint at[]; };
 

@@ -28,10 +28,12 @@ struct SharedImage {
     PixelFormat format;
     std::vector<Plane> planes;
 };
-/// Where a frame goes: one of the two is called.
+/// Where a frame goes: one of the three is called.
 struct Present {
     std::function<std::expected<void, std::string>(const SharedImage&, std::function<void()> released)> shared;
     std::function<std::expected<void, std::string>(std::uint32_t width, std::uint32_t height, const std::uint8_t* bgra)> copied;
+    /// macOS: the image is in an `id<MTLBuffer>`, rows of `width` BGRA pixels, until the call returns.
+    std::function<std::expected<void, std::string>(std::uint32_t width, std::uint32_t height, void* buffer)> metal;
 };
 
 struct PointerInput {

@@ -20,13 +20,16 @@ Function symbol([[maybe_unused]] std::initializer_list<const char*> libraries, [
 #endif
     return nullptr;
 }
+// Homebrew is not where the system looks: both of its prefixes are named.
+constexpr std::initializer_list<const char*> zstdNames{"libzstd.so.1", "libzstd.1.dylib", "/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib"};
+constexpr std::initializer_list<const char*> brotliNames{"libbrotlidec.so.1", "libbrotlidec.1.dylib", "/opt/homebrew/lib/libbrotlidec.1.dylib", "/usr/local/lib/libbrotlidec.1.dylib"};
 }  // namespace
 
 Result<Bytes> inflateZstd(std::span<const std::uint8_t> in, std::size_t most) {
     using Size = unsigned long long (*)(const void*, std::size_t);
     using Run = std::size_t (*)(void*, std::size_t, const void*, std::size_t);
-    static const auto size = symbol<Size>({"libzstd.so.1", "libzstd.1.dylib"}, "ZSTD_getFrameContentSize");
-    static const auto run = symbol<Run>({"libzstd.so.1", "libzstd.1.dylib"}, "ZSTD_decompress");
+    static const auto size = symbol<Size>(zstdNames, "ZSTD_getFrameContentSize");
+    static const auto run = symbol<Run>(zstdNames, "ZSTD_decompress");
     if (!size || !run) return std::unexpected(std::string("this cloud is compressed with zstd, and libzstd is not installed"));
     const auto bytes = size(in.data(), in.size());
     if (bytes > most) return std::unexpected(std::string("a zstd block without a plausible size"));
@@ -37,7 +40,7 @@ Result<Bytes> inflateZstd(std::span<const std::uint8_t> in, std::size_t most) {
 
 Result<Bytes> inflateBrotli(std::span<const std::uint8_t> in, std::size_t most) {
     using Run = int (*)(std::size_t, const std::uint8_t*, std::size_t*, std::uint8_t*);
-    static const auto run = symbol<Run>({"libbrotlidec.so.1", "libbrotlidec.1.dylib"}, "BrotliDecoderDecompress");
+    static const auto run = symbol<Run>(brotliNames, "BrotliDecoderDecompress");
     if (!run) return std::unexpected(std::string("this cloud is compressed with brotli, and libbrotlidec is not installed"));
     Bytes out(most);
     std::size_t size = out.size();

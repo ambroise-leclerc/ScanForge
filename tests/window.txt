@@ -1,0 +1,16 @@
+# The window, as CI opens it: the gallery, then a local cloud with a panel over it. `scanforge --script tests/window.txt --record out`
+wait 5
+print 'page ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio
+shot gallery
+open tests/data/sample.pcd
+wait 6
+settle 20
+js document.getElementById('dock-colours').click()
+wait 1.5
+js document.querySelector('.island').click()
+wait 1.5
+print document.querySelector('.island').innerText.replace(/\n/g, ' | ')
+shot cloud
+drag 700 420 900 380 1.0
+wait 0.5
+shot turned
