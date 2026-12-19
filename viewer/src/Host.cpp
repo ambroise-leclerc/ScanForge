@@ -574,7 +574,11 @@ class Scenario {
 
 int run(const Options& options) {
     desktop::Options windowOptions;
+#if defined(_WIN32)
+    windowOptions.title = L"ScanForge";
+#else
     windowOptions.title = "ScanForge";
+#endif
     windowOptions.layout = desktop::Layout::overlay;
     if (std::sscanf(options.size.c_str(), "%dx%d", &windowOptions.width, &windowOptions.height) != 2 || windowOptions.width < 320 || windowOptions.height < 240) {
         std::cerr << "--size expects a width and a height, as 1600x1000\n";

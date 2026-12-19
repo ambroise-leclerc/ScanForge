@@ -22,6 +22,12 @@ double smooth(double t) {
     return t * t * (3 - 2 * t);
 }
 
+#if defined(_WIN32)
+constexpr const char* homeVariable = "USERPROFILE";
+#else
+constexpr const char* homeVariable = "HOME";
+#endif
+
 class ViewerBackend final : public Backend {
    public:
     explicit ViewerBackend(int millions) : askedBudget(millions) {}
@@ -125,7 +131,7 @@ class ViewerBackend final : public Backend {
         });
     }
     std::string takePicture() override {
-        const char* home = std::getenv("HOME");
+        const char* home = std::getenv(homeVariable);
         auto directory = fs::path(home ? home : ".") / "Pictures" / "ScanForge";
         std::error_code error;
         fs::create_directories(directory, error);
@@ -144,7 +150,7 @@ class ViewerBackend final : public Backend {
     }
     std::vector<FileEntry> listFiles(const std::string& directory, std::string& absolute) const override {
         std::error_code error;
-        const char* home = std::getenv("HOME");
+        const char* home = std::getenv(homeVariable);
         fs::path where = directory.empty() ? fs::path(home ? home : "/") : fs::path(directory);
         where = fs::weakly_canonical(where, error);
         absolute = where.string();

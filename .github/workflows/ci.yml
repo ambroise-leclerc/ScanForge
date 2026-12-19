@@ -83,7 +83,8 @@ jobs:
 
   macos:
     name: macOS, Clang of Homebrew
-    runs-on: macos-15
+    # std::from_chars of floating-point numbers, in libc++, needs macOS 26.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install the tools
