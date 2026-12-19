@@ -114,7 +114,7 @@ using App = webfront::BasicWF<webfront::NetProvider, webfront::fs::DefaultFSWith
 /// What the adapter does not expose: the window over the whole screen, and back.
 class Toolkit {
    public:
-    void opacity(double) const {}
+    void opacity(desktop::Window&, double) const {}
     void fullscreen(desktop::Window& window, bool on) {
         const HWND handle = window.nativeWindow();
         if (!handle || on == full) return;
@@ -143,7 +143,10 @@ class Toolkit {
 /// What the adapter does not expose: the window over the whole screen, and back.
 class Toolkit {
    public:
-    void opacity(double) const {}
+    void opacity(desktop::Window& window, double value) const {
+        using webfront::frontend::detail::cocoawindow::msg;
+        if (const id handle = window.nativeWindow()) msg<void>(handle, "setAlphaValue:", static_cast<CGFloat>(value));
+    }
     void fullscreen(desktop::Window& window, bool on) {
         using webfront::frontend::detail::cocoawindow::msg;
         const id handle = window.nativeWindow();
@@ -160,7 +163,7 @@ class Toolkit {
 /// GTK functions the adapter does not expose: the window hidden while the overlay is being proved, then shown at once.
 class Toolkit {
    public:
-    void opacity(double value) const {
+    void opacity(desktop::Window&, double value) const {
         if (!toplevels || !item || !setOpacity) return;
         if (void* window = item(toplevels(), 0)) setOpacity(window, value);
     }
@@ -610,7 +613,7 @@ int run(const Options& options) {
     Toolkit toolkit;
     toolkit.prepare();
     window->holdSurface(true);
-    toolkit.opacity(0.004);  // the proof of the overlay draws test colours nobody has to see; at 0, GTK would not draw at all
+    toolkit.opacity(*window, 0.004);  // the proof of the overlay draws test colours nobody has to see; at 0, nothing may be drawn at all
     window->show();
     std::optional<PixelFormat> format;
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -673,7 +676,7 @@ int run(const Options& options) {
     {
         Loop loop{session->surface(), *backend, *queue};
         for (int step = 0; step <= 24 && !window->closed(); ++step) {  // the window appears
-            toolkit.opacity(step / 24.0);
+            toolkit.opacity(*window, step / 24.0);
             pumpFor(*window, 12ms);
         }
 #if !defined(_WIN32) && !defined(__APPLE__)

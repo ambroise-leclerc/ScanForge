@@ -289,6 +289,8 @@ struct Engine::Impl {
         }
         vkWaitForFences(device, 1, &window.acquired, VK_TRUE, 1'000'000'000ULL);
         begin();
+        // The pixels were written by an earlier submission: a fence orders it, it does not make them readable by a copy.
+        barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
         const auto image = window.images[index];
         transition(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
         VkBufferImageCopy region{};
@@ -970,6 +972,9 @@ std::expected<void, std::string> Engine::render(const View& view, const Look& lo
     auto& v = *impl;
     const auto w = static_cast<std::uint32_t>(view.width), h = static_cast<std::uint32_t>(view.height);
     if (w == 0 || h == 0) return {};
+    // Before resize(), which keeps the pixels on the card when a swapchain takes them from there.
+    if (present.window)
+        if (const auto ready = v.prepareWindow(present.window, w, h); !ready) return ready;
     if (const auto sized = v.resize(w, h); !sized) return sized;
     const bool reduced = look.resolution < 0.99;
     const auto iw = reduced ? std::max(16U, static_cast<std::uint32_t>(view.width * look.resolution)) : w, ih = reduced ? std::max(16U, static_cast<std::uint32_t>(view.height * look.resolution)) : h;
