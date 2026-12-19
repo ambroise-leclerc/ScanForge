@@ -58,6 +58,36 @@ jobs:
           name: ${{ strategy.job-index == 0 && 'test-results-ubuntu-latest' || format('test-results-{0}', strategy.job-index) }}
           path: build/results.xml
 
+  macos:
+    name: macOS, Clang (viewer)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      # The Clang of Xcode has no `import std;`: the LLVM of Homebrew has. MoltenVK is the Vulkan driver, over Metal.
+      - name: Install the tools
+        run: brew install llvm ninja molten-vk vulkan-headers shaderc
+      - uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "4.2.3"
+      - uses: ambroise-leclerc/cppmcache@v0.7.0
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      # The real window, with its page over the scene; what it showed is kept.
+      - name: Open the window
+        run: build/bin/scanforge --size 1280x800 --script tests/window.txt --record window
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-window
+          path: window
+      - name: Statistics of the cache
+        if: always()
+        run: cppmcache -s
+
   windows:
     name: Windows, MSVC
     runs-on: windows-latest
@@ -80,18 +110,3 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
-
-  macos:
-    name: macOS, Clang of Homebrew
-    # std::from_chars of floating-point numbers, in libc++, needs macOS 26.
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install the tools
-        run: brew install llvm ninja vulkan-headers vulkan-loader molten-vk shaderc
-      - uses: jwlawson/actions-setup-cmake@v2
-        with:
-          cmake-version: "4.2.3"
-      - run: cmake --preset macos
-      - run: cmake --build --preset macos
-      - run: ctest --preset macos

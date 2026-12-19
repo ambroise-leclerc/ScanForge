@@ -28,11 +28,14 @@ struct SharedImage {
     PixelFormat format;
     std::vector<Plane> planes;
 };
-/// Where a frame goes: into a window of the system when `window` is set, else one of the two functions is called.
+/// Where a frame goes: one of the three functions is called, or the engine presents into `window`.
 struct Present {
-    void* window{nullptr};  ///< A `CAMetalLayer*` on macOS, an `HWND` on Windows.
     std::function<std::expected<void, std::string>(const SharedImage&, std::function<void()> released)> shared;
     std::function<std::expected<void, std::string>(std::uint32_t width, std::uint32_t height, const std::uint8_t* bgra)> copied;
+    /// macOS: the image is in an `id<MTLBuffer>`, rows of `width` BGRA pixels, until the call returns.
+    std::function<std::expected<void, std::string>(std::uint32_t width, std::uint32_t height, void* buffer)> metal;
+    /// Windows: the HWND to present into.
+    void* window{nullptr};
 };
 
 struct PointerInput {
@@ -110,9 +113,8 @@ class Backend {
     [[nodiscard]] virtual std::string deviceName() const = 0;
     [[nodiscard]] virtual std::vector<PixelFormat> exportableFormats(const std::vector<PixelFormat>& accepted) = 0;
     [[nodiscard]] virtual std::expected<SharedImage, std::string> renderProbe(const PixelFormat& format, std::uint32_t& colour, std::function<void()>& released) = 0;
-    virtual void presentAs(std::optional<PixelFormat> format) = 0;
-    /// Lets go of the swapchain of `Present::window`, before the window takes its surface back.
     virtual void releaseWindow() = 0;
+    virtual void presentAs(std::optional<PixelFormat> format) = 0;
     /// Draws a frame if something changed; false when the image on screen is still right.
     [[nodiscard]] virtual bool frame(std::uint32_t width, std::uint32_t height, double pixelRatio, const Present& present) = 0;
 

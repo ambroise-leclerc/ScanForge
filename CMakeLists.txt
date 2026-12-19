@@ -10,6 +10,7 @@ if(NOT DEFINED CMAKE_EXPERIMENTAL_CXX_IMPORT_STD)
         set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "d0edc3af-4c50-42ea-a356-e2862fe7a444")
     endif()
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/StdModule.cmake")
 # The std module is built with the dialect in force here.
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +35,7 @@ if(NOT SCANFORGE_HAS_IMPORT_STD)
     message(FATAL_ERROR
         "ScanForge is written with C++ modules and `import std;`, which this configuration does not provide "
         "(compiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}, CMake ${CMAKE_VERSION}, generator ${CMAKE_GENERATOR}). "
-        "It needs GCC 16.1 and the Ninja generator.")
+        "It needs the Ninja generator and GCC 16.1, or Clang 19 or later with libc++ (-DCMAKE_CXX_FLAGS=-stdlib=libc++ on Linux; the LLVM of Homebrew on macOS, not the Clang of Xcode).")
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -60,6 +61,19 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 find_package(Threads REQUIRED)
+
+# The LLVM of Homebrew compiles against its own libc++, and would link against the older one of the system.
+if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    file(REAL_PATH "${CMAKE_CXX_COMPILER}" _clang)
+    get_filename_component(_clang "${_clang}" DIRECTORY)
+    foreach(_libraries "${_clang}/../lib/c++" "${_clang}/../lib")
+        cmake_path(NORMAL_PATH _libraries)
+        if(EXISTS "${_libraries}/libc++.dylib")
+            add_link_options("-L${_libraries}" "-Wl,-rpath,${_libraries}")
+            break()
+        endif()
+    endforeach()
+endif()
 
 add_subdirectory(src)
 if(SCANFORGE_BUILD_VIEWER)

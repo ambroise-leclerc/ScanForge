@@ -1,0 +1,50 @@
+# The window, as CI opens it on macOS: `scanforge --script tests/window.txt --record out`. `expect` ends the scenario when
+# what it says is not true; `press` and `pull` are events of the system's mouse, which the window routes.
+wait 5
+print 'page ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio
+expect innerWidth > 300 && Number.isFinite(devicePixelRatio)
+shot gallery
+open tests/data/sample.pcd
+wait 6
+settle 20
+js window.__downs = 0; addEventListener('pointerdown', () => ++window.__downs, true);
+wait 0.5
+expect scanforge.frame()[5] === 460400
+print 'card: ' + (document.querySelector('.island') ? 'island shown' : 'no island') + ', yaw ' + scanforge.frame()[16].toFixed(3)
+
+# A drag over the scene turns it, and the page never hears of it.
+js window.__yaw = scanforge.frame()[16]
+pull 300 300 520 330 1.0
+wait 0.6
+print 'yaw after the drag: ' + scanforge.frame()[16].toFixed(3) + ', pointerdown in the page: ' + __downs
+expect Math.abs(scanforge.frame()[16] - __yaw) > 0.05
+expect __downs === 0
+shot turned
+
+# A click on the dock belongs to the page.
+press #dock-colours
+wait 1.2
+expect __downs === 1
+expect document.querySelector('#dock-colours').getAttribute('aria-pressed') === 'true'
+shot colours
+press #dock-colours
+wait 0.8
+
+js document.querySelector('.island').click()
+wait 1.5
+print document.querySelector('.island').innerText.replace(/\n/g, ' | ')
+shot island
+js document.querySelector('.island-head').click()
+wait 0.6
+
+# Full screen and back.
+js window.__high = innerHeight; dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyF', key: 'f'}))
+wait 3
+print 'full screen: ' + innerWidth + 'x' + innerHeight
+expect innerHeight > __high
+js window.__full = innerHeight
+shot fullscreen
+js dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyF', key: 'f'}))
+wait 3
+print 'back: ' + innerWidth + 'x' + innerHeight
+expect innerHeight < __full
