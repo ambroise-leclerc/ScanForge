@@ -126,7 +126,7 @@ zstd and brotli are loaded when a cloud needs them.
 
 ### Modules, and a cache that understands them
 
-Every unit is a C++ module that says `import std;`, except the one that includes WebFront. Compilations go through
+Every unit of ScanForge is a C++ module or imports them, with `import std;`, except those at its edges: the one that includes WebFront, the macOS one in Objective-C++, the image codecs of stb and laz-perf. Compilations go through
 [cppmcache](https://github.com/ambroise-leclerc/cppmcache): the one you installed, or a pinned release that CMake downloads and checks against its
 SHA-256.
 
@@ -151,7 +151,8 @@ int main() {
 }
 ```
 
-`find_package(ScanForge)` then `target_link_libraries(app PRIVATE ScanForge::scanforge)`, or CPM.
+`find_package(ScanForge)` then `target_link_libraries(app PRIVATE ScanForge::scanforge)`, or CPM. A consumer also turns `import std;` on before its
+`project()`: [docs/MODULES.md](docs/MODULES.md#installs-and-packages) shows how.
 
 ## How it works
 
@@ -219,6 +220,8 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
 - The interface needs a display that passes WebFront's check of the overlay; otherwise the program says why and stops.
 
 ## Working on it
+
+[CONTRIBUTING.md](CONTRIBUTING.md) gives the conventions.
 
 ```bash
 ctest --test-dir build --output-on-failure

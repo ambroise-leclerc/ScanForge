@@ -6,7 +6,7 @@ set(TEST_SOURCES
     LZFCodecTest.cpp
     PointCloudTypesTest.cpp
     PCDWriterTest.cpp
-    LASLoaderTest.cpp
+    LASProcessorTest.cpp
     FormatsTest.cpp
     PotreeTest.cpp
 )

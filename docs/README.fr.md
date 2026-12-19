@@ -83,7 +83,7 @@ Non pris en charge : Draco, meshopt et le pavage implicite de 3D Tiles ; les mai
 
 CMake 4.2 ou plus récent et Ninja, avec GCC 16.1 ou Clang 20 (libc++) sous Linux, le LLVM de Homebrew sous macOS, ou Visual Studio 2026 sous Windows :
 [TOOLCHAINS.md](TOOLCHAINS.md) (en anglais) dit ce qui est pris en charge et pourquoi. Pour la visionneuse : un pilote Vulkan 1.3 avec
-adresses de tampons ; GTK 4 et WebKitGTK 6 sous Linux, macOS 13.3 et MoltenVK sur un Mac.
+adresses de tampons ; GTK 4 et WebKitGTK 6 sous Linux, macOS 13.3 et MoltenVK sur un Mac, le Vulkan SDK et le runtime WebView2 sous Windows.
 
 ```bash
 sudo apt install ninja-build pkg-config libwebkitgtk-6.0-dev libvulkan-dev glslc
@@ -102,6 +102,13 @@ cmake --build build
 build/bin/scanforge
 ```
 
+Sous Windows, depuis une invite de développeur de Visual Studio, avec le Vulkan SDK installé :
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
+cmake --build build
+```
+
 <img src="media/macos.webp" width="640" alt="La visionneuse sous macOS : un nuage coloré par la hauteur sous le panneau de verre des colorations">
 
 <sub>macOS 26 sur un runner de GitHub, dont la carte est virtuelle. Le moteur est le même, en Vulkan, au-dessus de Metal avec MoltenVK.</sub>
@@ -110,7 +117,7 @@ build/bin/scanforge
 
 ### Des modules, et un cache qui les comprend
 
-Chaque unité est un module C++ qui dit `import std;`, sauf celle qui inclut WebFront. Les compilations passent par
+Chaque unité de ScanForge est un module C++ ou les importe, avec `import std;`, sauf celles de ses bords : celle qui inclut WebFront, celle de macOS en Objective-C++, les codecs d'images de stb et laz-perf. Les compilations passent par
 [cppmcache](https://github.com/ambroise-leclerc/cppmcache) : celui que vous avez installé, ou une version figée que CMake télécharge et vérifie par son
 SHA-256.
 
@@ -156,11 +163,12 @@ monde : ScanForge leur demande peu à la fois, et une scène française met une 
 
 ## Limites
 
-- La fenêtre existe sous Linux et macOS. Sous Linux, elle a été essayée avec une seule carte (AMD Radeon AI PRO R9700) et le pilote logiciel lavapipe.
-  Sous macOS, seule la CI l'a ouverte, sur une carte virtuelle et un écran de 1024 points à l'échelle 1 : un vrai Mac, un écran Retina, un pavé tactile
-  et sa cadence n'ont pas été essayés. La page y est transparente grâce à une clé de `WKWebView` qui n'est pas une API publique (`drawsBackground`),
-  qu'une application de l'App Store ne pourrait pas employer. Windows a la bibliothèque et la
-  ligne de commande, testées en CI avec MSVC, pour les fichiers locaux seulement : les URL demandent libcurl, chargée sous Linux et macOS.
+- La fenêtre existe sous Linux, macOS et Windows. Sous Linux, elle a été essayée avec une seule carte (AMD Radeon AI PRO R9700) et le pilote logiciel
+  lavapipe. Sous macOS, seule la CI l'a ouverte, sur une carte virtuelle et un écran de 1024 points à l'échelle 1 : un vrai Mac, un écran Retina, un
+  pavé tactile et sa cadence n'ont pas été essayés. La page y est transparente grâce à une clé de `WKWebView` qui n'est pas une API publique
+  (`drawsBackground`), qu'une application de l'App Store ne pourrait pas employer. Sous Windows, la visionneuse est compilée en CI avec MSVC mais n'a
+  jamais été lancée, et les scénarios (`--script`) ne sont pas joués. Windows ne lit que les fichiers locaux : les URL demandent libcurl, chargée sous
+  Linux et macOS.
 - WebFront 1.6.0 est figé sur la tête de sa branche de publication tant que son étiquette n'existe pas.
 - Les gestes tactiles, du stylet et du pavé sont gérés mais n'ont pas été essayés sur un appareil.
 - L'interface demande un affichage qui passe la vérification de superposition de WebFront ; sinon le programme dit pourquoi et s'arrête.

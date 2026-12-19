@@ -27,6 +27,8 @@ build/bin/scanforgeUnitTests "The viewer draws*"           # one test
 - `-DWARNINGS_AS_ERRORS=OFF -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"` for the sanitizers. Warnings are errors otherwise.
 - `-DCPM_WebFront_SOURCE=/path/to/WebFront` uses a local checkout. `SCANFORGE_WEBFRONT_TAG` pins the version.
 
+Supported compilers and platforms: docs/TOOLCHAINS.md. What the modules ask of CMake and of a consumer: docs/MODULES.md.
+
 ## Architecture
 
 ```
@@ -52,5 +54,6 @@ Rules that are easy to break:
 - The shaders run on Metal through MoltenVK: no 64-bit atomics, no 64-bit integers. `tests/window.txt` is what CI plays in the macOS window.
 - One thread draws and owns the scene; everything else posts to it (`ViewerBackend::post`).
 
-Errors are returned (`io::Result<T>`, that is `std::expected<T, std::string>`), not thrown, in the library. Names: `UpperCamelCase` types, `lowerCamelCase`
+Errors are returned (`io::Result<T>`, that is `std::expected<T, std::string>`), not thrown, in the library; `PCDProcessor` and `LASProcessor`, which
+are older, log them and return `false`. Names: `UpperCamelCase` types, `lowerCamelCase`
 functions and variables (CONTRIBUTING.md).
