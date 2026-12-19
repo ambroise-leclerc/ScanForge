@@ -2,8 +2,10 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
+#include <random>
 
 import scanforge;
 
@@ -16,7 +18,7 @@ class LASTestFixture {
 public:
     LASTestFixture() {
         // Create test directory
-        testDir = fs::temp_directory_path() / "scanforge_las_tests";
+        testDir = fs::temp_directory_path() / std::format("scanforge-las-{}", std::random_device{}());
         fs::create_directories(testDir);
     }
     

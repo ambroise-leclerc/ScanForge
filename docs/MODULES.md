@@ -27,8 +27,8 @@ The minimum compilers and CMake are in [TOOLCHAINS.md](TOOLCHAINS.md). In CMake:
 
 - a module library lists its interfaces in a `FILE_SET CXX_MODULES`;
 - each target that imports sets `CXX_SCAN_FOR_MODULES` and `CXX_MODULE_STD`;
-- `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` is set **before** `project()`, to a key that depends on the version of CMake: a new CMake release may
-  need a new key;
+- `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` is set **before** `project()`, to a key that depends on the version of CMake (`cmake/ImportStd.cmake`):
+  a new CMake release may need a new key;
 - `cmake/StdModule.cmake` finds the sources of libc++'s modules where Clang does not say.
 
 Compiler caches must know modules: [cppmcache](https://github.com/ambroise-leclerc/cppmcache) does; `ccache` does not cache them.
@@ -40,7 +40,7 @@ builds them again. A consumer needs the same settings before `project()` as Scan
 
 ```cmake
 cmake_minimum_required(VERSION 4.2)
-# The key of CMake 4.4 and later; 4.3 and 4.2 each have their own: see the top of ScanForge's CMakeLists.txt.
+# The key of CMake 4.4 and later; 4.3 and 4.2 each have their own: see ScanForge's cmake/ImportStd.cmake.
 set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "f35a9ac6-8463-4d38-8eec-5d6008153e7d")
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -52,8 +52,15 @@ target_link_libraries(consumer PRIVATE ScanForge::scanforge)
 set_target_properties(consumer PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
 ```
 
-This was tried on macOS with CMake 4.5.1, with the Clang 23.1.7 and the GCC 16.2.0 of Homebrew. **CI does not test it.** With Clang on macOS
-the consumer also names the manifest of libc++'s modules and links against Homebrew's libc++, as the `macos` preset does.
+ScanForge keeps the key in `cmake/ImportStd.cmake`, which is not installed: a consumer writes its own. With Clang it may also need what
+`cmake/StdModule.cmake` does, naming the manifest of libc++'s modules.
+
+CI installs each supported build and uses it from a project of its own ([tests/package](../tests/package)): with GCC and Clang on Linux, on macOS
+and on Windows. To do the same here:
+
+```bash
+cmake -DBUILD=build -P tests/package/Test.cmake
+```
 
 ## Measurements
 
@@ -88,9 +95,8 @@ The price: recent compilers only, an experimental switch of CMake, one unit that
 
 Each can become an issue.
 
-1. **Test the installed package in CI**: install, then build and run a consumer like the one above, on Linux with GCC and Clang.
-2. **Spare the consumer the key**: ship a CMake file to include before `project()` that sets it.
-3. **Drop the experimental switch** when CMake supports `import std;` without it, and revisit the minimum CMake.
-4. **Revisit the GCC pin**: the experimental job builds with the newest GCC 16. When the damaged module interfaces seen with 16.2 are understood,
+1. **Spare the consumer the key**: ship a CMake file to include before `project()` that sets it.
+2. **Drop the experimental switch** when CMake supports `import std;` without it, and revisit the minimum CMake.
+3. **Revisit the GCC pin**: the experimental job builds with the newest GCC 16. When the damaged module interfaces seen with 16.2 are understood,
    move the pin.
-5. **Bring `Host.cpp` into the modules** when GCC no longer stops on WebFront's senders.
+4. **Bring `Host.cpp` into the modules** when GCC no longer stops on WebFront's senders.

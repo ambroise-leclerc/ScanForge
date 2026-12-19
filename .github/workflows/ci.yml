@@ -48,6 +48,9 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --output-junit results.xml
+      - name: Use the installed package
+        if: matrix.name != 'sanitizers'
+        run: cmake -DBUILD=build -P tests/package/Test.cmake
       - name: Statistics of the cache
         if: always()
         run: cppmcache -s
@@ -85,6 +88,8 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --output-junit results.xml
+      - name: Use the installed package
+        run: cmake -DBUILD=build -P tests/package/Test.cmake
       - name: Statistics of the cache
         if: always()
         run: cppmcache -s
@@ -134,6 +139,8 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Use the installed package
+        run: cmake -DBUILD=build -P tests/package/Test.cmake
       # The real window, with its page over the scene; what it showed is kept.
       - name: Open the window
         run: build/bin/scanforge --size 1280x800 --script tests/window.txt --record window
@@ -168,3 +175,19 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
+      - name: Use the installed package
+        run: cmake -DBUILD=build -P tests/package/Test.cmake
+
+  # What test-badge.yml will say of this run: it only runs from the default branch, so its script is tried here.
+  report:
+    name: Test report
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-results-ubuntu-latest
+          path: ${{ runner.temp }}/report
+      - run: python3 -I .github/scripts/junit_summary.py "$RUNNER_TEMP/report/results.xml" | tee -a "$GITHUB_STEP_SUMMARY"
