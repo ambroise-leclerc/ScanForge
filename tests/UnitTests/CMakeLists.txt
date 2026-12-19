@@ -65,6 +65,8 @@ if(TARGET Catch2::Catch2WithMain)
     include("${Catch2_SOURCE_DIR}/extras/Catch.cmake")
     catch_discover_tests(scanforgeUnitTests
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        # Catch2 returns 4 when a test skips itself (the viewer's, on a machine without a Vulkan driver): skipped, not failed.
+        PROPERTIES SKIP_RETURN_CODE 4
     )
 else()
     # Fallback: Add the test executable as a single test for CTest

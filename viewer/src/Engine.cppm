@@ -59,6 +59,7 @@ class Engine final : public PointMemory {
     [[nodiscard]] std::vector<PixelFormat> exportableFormats(const std::vector<PixelFormat>& accepted);
     [[nodiscard]] std::expected<SharedImage, std::string> renderProbe(const PixelFormat& format, std::uint32_t& colour, std::function<void()>& released);
     void presentAs(std::optional<PixelFormat> format);
+    void releaseWindow();
 
     [[nodiscard]] std::optional<Slice> allocate(std::uint32_t points) override;
     void release(const Slice& slice) override;

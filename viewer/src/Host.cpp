@@ -1,11 +1,13 @@
 // The window of the viewer: it lends its surface to the engine through WebFront, and the page is drawn over it. What depends on
-// the system is in DeskGtk.hpp and DeskCocoa.hpp.
+// the system is in DeskGtk.hpp, DeskCocoa.hpp and DeskWin32.hpp.
 // This unit includes WebFront and knows nothing of the modules: see Backend.hpp.
 #include "../Viewer.hpp"
 #include "Backend.hpp"
 #include "Interface.hpp"
 
-#ifdef __APPLE__
+#if defined(_WIN32)
+#include "DeskWin32.hpp"
+#elif defined(__APPLE__)
 #include "DeskCocoa.hpp"
 #else
 #include "DeskGtk.hpp"
@@ -151,6 +153,7 @@ class Loop {
         while (!stop.stop_requested()) {
             auto lease = surface.borrow();
             if (!lease || !lease->current()) {
+                backend.releaseWindow();  // while the lease, if any, still keeps the window's surface
                 const auto state = surface.wait(seen, 50ms);
                 seen = state.revision;
                 if (state.state == gfx::SurfaceState::detached) return;
@@ -169,6 +172,7 @@ class Loop {
             if (const auto now = Clock::now(); next < now) next = now;
             std::this_thread::sleep_until(next);
         }
+        backend.releaseWindow();
     }
 
     gfx::Surface surface;

@@ -8,7 +8,7 @@ ScanForge reads, converts, streams and shows point clouds. It is written in C++2
 
 - **the library** (`src/`, module `scanforge`): LAS, LAZ, COPC, EPT, 3D Tiles, Potree 2, PCD, PLY, E57, text; an in-memory octree and its writers;
 - **the command line** (`app/`): information, statistics, conversion;
-- **the viewer** (`viewer/`, module `scanforge.viewer`, Linux and macOS): a Vulkan compute engine under a WebFront 1.6 page, opened when no
+- **the viewer** (`viewer/`, module `scanforge.viewer`): a Vulkan compute engine under a WebFront 1.6 page, opened when no
   output nor question is given.
 
 ## Build and test
@@ -35,10 +35,10 @@ src/io        :bytes (files, HTTP through libcurl loaded at run time, disk cache
 src/formats   :las (LAS/LAZ codec) :pcd :lasprocessor :lzf; Flat.cpp (PLY, text, E57), Writers.cpp (COPC, EPT, 3D Tiles, PLY)
 src/sources   :source (NodeSource, openSource) :octree; Copc, Ept, Tiles3D, Potree, Open (composition, IGN LiDAR HD)
 viewer/src    :camera :scene (streaming, levels of detail) :engine (Vulkan) :catalogue; Backend.cpp links them; Ortho.cpp colours from photographs
-viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront; DeskGtk.hpp and DeskCocoa.hpp are its two systems,
+viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront; DeskGtk.hpp, DeskCocoa.hpp and DeskWin32.hpp its systems,
                       Cocoa.mm the only Objective-C++ (AppKit, the copy of a frame into the Metal layer)
 viewer/ui     the page, in TypeScript and React; viewer/generated/ScanForgeUI.hpp is written by `wf embed ScanForgeUI`
-viewer/shaders        compute shaders, embedded with #embed; frame.glsl and Engine.cpp describe the same structures
+viewer/shaders        compute shaders, included as SPIR-V words; frame.glsl and Engine.cpp describe the same structures
 ```
 
 Rules that are easy to break:

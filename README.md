@@ -90,7 +90,7 @@ scanforge cloud.pcd -o copy.pcd --variant compressed
 ## Build
 
 CMake 4.0 or later and Ninja, with GCC 16.1 on Linux or the LLVM of Homebrew on macOS. For the viewer: a Vulkan 1.3 driver with buffer device
-addresses; GTK 4 and WebKitGTK 6 on Linux, macOS 13.3 and MoltenVK on a Mac.
+addresses; GTK 4 and WebKitGTK 6 on Linux, macOS 13.3 and MoltenVK on a Mac, the Vulkan SDK and the WebView2 runtime on Windows.
 
 ```bash
 sudo apt install ninja-build pkg-config libwebkitgtk-6.0-dev libvulkan-dev glslc
@@ -107,6 +107,13 @@ brew install llvm cmake ninja molten-vk vulkan-headers shaderc
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
 cmake --build build
 build/bin/scanforge
+```
+
+On Windows, from a developer prompt of Visual Studio, with the Vulkan SDK installed:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
+cmake --build build
 ```
 
 <img src="docs/media/macos.webp" width="640" alt="The viewer on macOS: a cloud coloured by height under the glass panel of the colourings">
@@ -200,11 +207,12 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
 
 ## Limits
 
-- The window exists on Linux and macOS. On Linux it was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. On macOS
+- The window exists on Linux, macOS and Windows. On Linux it was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. On macOS
   it was only ever opened by CI, on a virtual card and a screen of 1024 points at scale 1: a real Mac, a Retina screen, a trackpad and its pace
   were not tried. There the page is transparent through a key of `WKWebView` that is not public API (`drawsBackground`), which an application
-  for the App Store could not use. Windows has the
-  library and the command line, tested in CI with MSVC, for local files only: URLs need libcurl, which is loaded on Linux and macOS.
+  for the App Store could not use. On Windows the
+  viewer is built in CI with MSVC but was never launched, and scenarios (`--script`) are not played. Windows reads local files only:
+  URLs need libcurl, which is loaded on Linux and macOS.
 - WebFront 1.6.0 is pinned to the head of its release branch until it is tagged.
 - Touch, pen and touchpad gestures are handled but were not tried on a device.
 - The interface needs a display that passes WebFront's check of the overlay; otherwise the program says why and stops.
