@@ -14,8 +14,8 @@ ScanForge reads, converts, streams and shows point clouds. It is written in C++2
 ## Build and test
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release    # GCC 16.1 and Ninja: needed by `import std;`
-# Clang and libc++ work too: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ (on macOS, the clang++ of Homebrew alone)
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release    # CMake 4.2, Ninja and GCC 16.1: needed by `import std;` (docs/TOOLCHAINS.md)
+# Clang 20 or later with libc++ works too: -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ (on macOS, the clang++ of Homebrew alone)
 cmake --build build
 ctest --test-dir build --output-on-failure                 # run from anywhere; the tests run at the root of the project
 build/bin/scanforgeUnitTests "The viewer draws*"           # one test

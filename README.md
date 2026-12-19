@@ -89,7 +89,8 @@ scanforge cloud.pcd -o copy.pcd --variant compressed
 
 ## Build
 
-CMake 4.0 or later and Ninja, with GCC 16.1 on Linux or the LLVM of Homebrew on macOS. For the viewer: a Vulkan 1.3 driver with buffer device
+CMake 4.2 or later and Ninja, with GCC 16.1 or Clang 20 (libc++) on Linux, the LLVM of Homebrew on macOS, or Visual Studio 2026 on Windows:
+[docs/TOOLCHAINS.md](docs/TOOLCHAINS.md) lists what is supported and why. For the viewer: a Vulkan 1.3 driver with buffer device
 addresses; GTK 4 and WebKitGTK 6 on Linux, macOS 13.3 and MoltenVK on a Mac, the Vulkan SDK and the WebView2 runtime on Windows.
 
 ```bash
