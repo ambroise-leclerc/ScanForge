@@ -81,7 +81,8 @@ Non pris en charge : Draco, meshopt et le pavage implicite de 3D Tiles ; les mai
 
 ## Compiler
 
-CMake 4.0 ou plus récent et Ninja, avec GCC 16.1 sous Linux ou le LLVM de Homebrew sous macOS. Pour la visionneuse : un pilote Vulkan 1.3 avec
+CMake 4.2 ou plus récent et Ninja, avec GCC 16.1 ou Clang 20 (libc++) sous Linux, le LLVM de Homebrew sous macOS, ou Visual Studio 2026 sous Windows :
+[TOOLCHAINS.md](TOOLCHAINS.md) (en anglais) dit ce qui est pris en charge et pourquoi. Pour la visionneuse : un pilote Vulkan 1.3 avec
 adresses de tampons ; GTK 4 et WebKitGTK 6 sous Linux, macOS 13.3 et MoltenVK sur un Mac.
 
 ```bash

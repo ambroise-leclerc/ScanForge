@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.0)
+cmake_minimum_required(VERSION 4.2)
 
 # `import std;` is behind an experimental gate whose key depends on the version of CMake, to be set before project().
 if(NOT DEFINED CMAKE_EXPERIMENTAL_CXX_IMPORT_STD)
@@ -23,6 +23,14 @@ project(
     LANGUAGES CXX
 )
 
+# The minimums of docs/TOOLCHAINS.md. Below them the failure would come late, from a header or from CMake itself.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    message(FATAL_ERROR "ScanForge does not build with the Clang of Xcode: use the LLVM of Homebrew (brew install llvm). See docs/TOOLCHAINS.md.")
+elseif((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "16.1")
+        OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "20"))
+    message(FATAL_ERROR "ScanForge needs GCC 16.1 or Clang 20 or later; this is ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. See docs/TOOLCHAINS.md.")
+endif()
+
 # CMake 4.5 no longer lists the dialects that have `import std;`: it records where the standard library describes its modules.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
     if(CMAKE_GENERATOR MATCHES "Ninja" AND EXISTS "${CMAKE_CXX_STDLIB_MODULES_JSON}")
@@ -35,7 +43,7 @@ if(NOT SCANFORGE_HAS_IMPORT_STD)
     message(FATAL_ERROR
         "ScanForge is written with C++ modules and `import std;`, which this configuration does not provide "
         "(compiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}, CMake ${CMAKE_VERSION}, generator ${CMAKE_GENERATOR}). "
-        "It needs the Ninja generator and GCC 16.1, or Clang 19 or later with libc++ (-DCMAKE_CXX_FLAGS=-stdlib=libc++ on Linux; the LLVM of Homebrew on macOS, not the Clang of Xcode).")
+        "It needs the Ninja generator and GCC 16.1, or Clang 20 or later with libc++ (-DCMAKE_CXX_FLAGS=-stdlib=libc++ on Linux; the LLVM of Homebrew on macOS, not the Clang of Xcode).")
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

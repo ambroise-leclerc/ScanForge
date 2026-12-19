@@ -3,7 +3,7 @@
 ## Build, test, and lint commands
 
 - Use an out-of-source build. `cmake/PreventInSourceBuilds.cmake` aborts in-source configuration.
-- Use a toolchain with C++23 `<print>` support. The repository docs are accurate here: GCC 14+, Clang 17+, or MSVC 2022 17.8+.
+- The code uses C++ modules and `import std;`: CMake 4.2+, Ninja, and GCC 16.1, Clang 20+ with libc++ or MSVC 19.52. See `docs/TOOLCHAINS.md`.
 - Canonical configure/build flow:
   ```bash
   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
