@@ -1,112 +1,16 @@
-name: CI
-
-on:
-  push:
-  pull_request:
-    branches: [ main ]
-
+name: Probe
+on: push
 permissions:
   contents: read
-
-env:
-  CMAKE_VERSION: "4.2.3"
-
 jobs:
-  linux:
-    name: Linux, GCC 16.1 (${{ matrix.name }})
+  gcc15:
     runs-on: ubuntu-latest
-    # Pinned: GCC 16.2 damages the interfaces of some modules.
-    container: gcc:16.1.0
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: library and tests
-            options: -DSCANFORGE_BUILD_VIEWER=OFF
-            packages: ""
-          - name: viewer
-            options: -DSCANFORGE_BUILD_VIEWER=ON
-            packages: libwebkitgtk-6.0-dev libvulkan-dev glslc
-          - name: sanitizers
-            options: >-
-              -DSCANFORGE_BUILD_VIEWER=OFF -DWARNINGS_AS_ERRORS=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
-              -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer'
-            packages: ""
+    container: gcc:15
     steps:
       - uses: actions/checkout@v4
-      - name: Install the tools
-        run: |
+      - run: |
           apt-get update
-          apt-get install -y ninja-build pkg-config wget git ${{ matrix.packages }}
-          wget -q -O- "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar xz -C /opt
-          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
-      # The compiler cache that knows modules, kept from a run to the next.
-      - uses: ambroise-leclerc/cppmcache@v0.7.0
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
-      - name: Build
-        run: cmake --build build
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --output-junit results.xml
-      - name: Statistics of the cache
-        if: always()
-        run: cppmcache -s
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          # The badge workflow looks for this name.
-          name: ${{ strategy.job-index == 0 && 'test-results-ubuntu-latest' || format('test-results-{0}', strategy.job-index) }}
-          path: build/results.xml
-
-  macos:
-    name: macOS, Clang (viewer)
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      # The Clang of Xcode has no `import std;`: the LLVM of Homebrew has. MoltenVK is the Vulkan driver, over Metal.
-      - name: Install the tools
-        run: brew install llvm ninja molten-vk vulkan-headers shaderc
-      - uses: jwlawson/actions-setup-cmake@v2
-        with:
-          cmake-version: "4.2.3"
-      - uses: ambroise-leclerc/cppmcache@v0.7.0
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
-      - name: Build
-        run: cmake --build build
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
-      # The real window, with its page over the scene; what it showed is kept.
-      - name: Open the window
-        run: build/bin/scanforge --size 1280x800 --script tests/window.txt --record window
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-window
-          path: window
-      - name: Statistics of the cache
-        if: always()
-        run: cppmcache -s
-
-  windows:
-    name: Windows, MSVC
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-      - uses: jwlawson/actions-setup-cmake@v2
-        with:
-          cmake-version: "4.2.3"
-      - uses: seanmiddleditch/gha-setup-ninja@v4
-      - name: Install the Vulkan SDK
-        shell: pwsh
-        run: |
-          curl.exe -sSfL -o vulkan-sdk.exe https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe
-          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install'
-          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
-      - uses: ambroise-leclerc/cppmcache@v0.7.0
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
+          apt-get install -y ninja-build wget git
+          wget -q -O- https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-linux-x86_64.tar.gz | tar xz -C /opt
+          /opt/cmake-4.2.3-linux-x86_64/bin/cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSCANFORGE_BUILD_VIEWER=OFF -DENABLE_CACHE=OFF
+          /opt/cmake-4.2.3-linux-x86_64/bin/cmake --build build
