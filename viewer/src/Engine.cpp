@@ -563,8 +563,8 @@ struct Engine::Impl {
 #ifdef _WIN32
 #define X(function) function = reinterpret_cast<PFN_##function>(getProc(instance, #function));
         SF_SURFACE_FUNCTIONS(X)
-        X(vkCreateWin32SurfaceKHR)
 #undef X
+        createSurface = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(getProc(instance, "vkCreateWin32SurfaceKHR"));
 #define X(function) function = reinterpret_cast<PFN_##function>(vkGetDeviceProcAddr(device, #function));
         SF_SWAPCHAIN_FUNCTIONS(X)
 #undef X
