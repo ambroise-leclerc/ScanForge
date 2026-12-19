@@ -28,7 +28,7 @@ scanforge survey.las -o survey.copc.laz    # a conversion: no window
 <td width="50%"><img src="docs/media/glass.webp" alt="The dock magnifies under the pointer and its sheets change shape"><br><b>Glass made by the engine.</b> The panels are transparent HTML. The light that bends and blurs behind them is a Vulkan pass that receives their outline at each frame.</td>
 </tr>
 <tr>
-<td><img src="docs/media/freeze.webp" alt="The scene keeps turning while the page is blocked"><br><b>Block the page, the scene goes on.</b> A button stops the JavaScript for two seconds. The gesture continues: it goes from the window to the engine without asking the page.</td>
+<td><img src="docs/media/measure.webp" alt="The height of the Eiffel tower, measured with two clicks"><br><b>Two clicks, a height.</b> The measures read the depth of the scene and stay attached to it. The gestures go from the window to the engine without asking the page, so a busy page never slows them.</td>
 <td><img src="docs/media/slice.webp" alt="The Eiffel tower is cut from the ground to the top"><br><b>Cut, measure, recolour.</b> The slice, the lengths and the waves of colour are in the scene, with its depth.</td>
 </tr>
 </table>
@@ -89,7 +89,8 @@ scanforge cloud.pcd -o copy.pcd --variant compressed
 
 ## Build
 
-Linux, with GCC 16.1, CMake 4.0 or later and Ninja. For the viewer: GTK 4, WebKitGTK 6 and a Vulkan 1.3 driver with 64-bit atomics.
+CMake 4.0 or later and Ninja, with GCC 16.1 on Linux or the LLVM of Homebrew on macOS. For the viewer: a Vulkan 1.3 driver with buffer device
+addresses; GTK 4 and WebKitGTK 6 on Linux, macOS 13.3 and MoltenVK on a Mac.
 
 ```bash
 sudo apt install ninja-build pkg-config libwebkitgtk-6.0-dev libvulkan-dev glslc
@@ -98,6 +99,19 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 build/bin/scanforge
 ```
+
+On macOS, the Clang of Xcode has no `import std;` yet, so the compiler is the one of Homebrew:
+
+```bash
+brew install llvm cmake ninja molten-vk vulkan-headers shaderc
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
+cmake --build build
+build/bin/scanforge
+```
+
+<img src="docs/media/macos.webp" width="640" alt="The viewer on macOS: a cloud coloured by height under the glass panel of the colourings">
+
+<sub>macOS 26 on a runner of GitHub, whose card is virtual. The engine is the same Vulkan one, over Metal with MoltenVK.</sub>
 
 `-DSCANFORGE_BUILD_VIEWER=OFF` builds the library and the command line alone. Nothing else has to be installed: laz-perf is compiled in; libcurl,
 zstd and brotli are loaded when a cloud needs them.
@@ -148,19 +162,19 @@ flowchart LR
     end
     S3 --> W
     O --> W
-    V -- DMA-BUF, no copy --> G
+    V -- image, no copy --> G
     G -- gestures outside the panels --> T
     P -- commands, outline of the panels --> T
     T -- telemetry at each frame --> P
 ```
 
 **The page never sees a point.** [WebFront](https://github.com/BareNative/WebFront) 1.6 lends the engine a surface of the window and draws the
-page over it. The engine keeps its thread, its device and its pace; its images reach the window as DMA-BUF, without a copy by the processor. The
-page publishes which regions are its own, and every other gesture goes straight to the engine.
+page over it. The engine keeps its thread, its device and its pace; its images reach the window without a copy by the processor: as DMA-BUF on
+Linux, as a Metal buffer copied into the layer of the window by the card on macOS. The page publishes which regions are its own, and every other gesture goes straight to the engine.
 
 **Points are drawn by a compute shader**, not by the fixed rasteriser, in two passes after
-[Schütz, Kerbl and Wimmer](https://arxiv.org/abs/2104.07526): the nearest depth of each pixel with 32-bit atomics, then the sum of every point of that
-front surface with 64-bit ones. The average is what keeps a city of 60 points a pixel from sparkling. Then come eye-dome lighting on two scales,
+[Schütz, Kerbl and Wimmer](https://arxiv.org/abs/2104.07526): the nearest depth of each pixel with an atomic minimum, then the sum of every point of that
+front surface with atomic additions, all on 32 bits so that Metal can run them too. The average is what keeps a city of 60 points a pixel from sparkling. Then come eye-dome lighting on two scales,
 temporal accumulation, a blur pyramid, and the composition with the glass.
 
 **The level of detail follows the time.** Nodes are read and drawn in the order of the gap between their points on the screen. In motion, the gap widens
@@ -186,7 +200,10 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
 
 ## Limits
 
-- The window exists on Linux only, and was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. Windows has the
+- The window exists on Linux and macOS. On Linux it was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. On macOS
+  it was only ever opened by CI, on a virtual card and a screen of 1024 points at scale 1: a real Mac, a Retina screen, a trackpad and its pace
+  were not tried. There the page is transparent through a key of `WKWebView` that is not public API (`drawsBackground`), which an application
+  for the App Store could not use. Windows has the
   library and the command line, tested in CI with MSVC, for local files only: URLs need libcurl, which is loaded on Linux and macOS.
 - WebFront 1.6.0 is pinned to the head of its release branch until it is tagged.
 - Touch, pen and touchpad gestures are handled but were not tried on a device.

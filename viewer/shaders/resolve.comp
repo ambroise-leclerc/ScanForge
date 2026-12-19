@@ -15,10 +15,9 @@ float depthAt(ivec2 p) {
     return d == FAR ? 0.0 : uintBitsToFloat(d);
 }
 vec4 colourAt(ivec2 p) {
-    const uint i = uint(p.y * size.x + p.x) * 2u;
-    const uint64_t a = f.sums.at[i], b = f.sums.at[i + 1u];
-    const float w = float(uint(b >> 32));
-    return w > 0.0 ? vec4(vec3(uint(a), uint(a >> 32), uint(b)) / w, 1.0) : vec4(0.0);
+    const uint i = uint(p.y * size.x + p.x) * 4u;
+    const float w = float(f.sums.at[i + 3u]);
+    return w > 0.0 ? vec4(vec3(f.sums.at[i], f.sums.at[i + 1u], f.sums.at[i + 2u]) / w, 1.0) : vec4(0.0);
 }
 
 vec3 sky(vec3 direction) {

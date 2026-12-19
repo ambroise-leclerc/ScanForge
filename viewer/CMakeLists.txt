@@ -1,17 +1,27 @@
 # The viewer: a Vulkan engine written in modules, under an interface made with WebFront.
 set(SCANFORGE_VIEWER_READY OFF PARENT_SCOPE)
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(STATUS "Viewer: the window is implemented on Linux only (GTK 4 and WebKitGTK 6); building the command line without it")
-    return()
-endif()
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-    pkg_check_modules(WEBKITGTK QUIET webkitgtk-6.0)
-endif()
 find_program(GLSLC glslc)
 find_path(VULKAN_HEADERS vulkan/vulkan.h)
-if(NOT WEBKITGTK_FOUND OR NOT GLSLC OR NOT VULKAN_HEADERS)
-    message(STATUS "Viewer: not built. On Ubuntu or Debian: apt install libwebkitgtk-6.0-dev libvulkan-dev glslc")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(WEBKITGTK QUIET webkitgtk-6.0)
+    endif()
+    if(NOT WEBKITGTK_FOUND OR NOT GLSLC OR NOT VULKAN_HEADERS)
+        message(STATUS "Viewer: not built. On Ubuntu or Debian: apt install libwebkitgtk-6.0-dev libvulkan-dev glslc")
+        return()
+    endif()
+    set(SCANFORGE_WEBFRONT_ENGINE WEBFRONT_EMBED_WEBKITGTK)
+elseif(APPLE)
+    # WebFront drives AppKit with blocks, which GCC does not have; the engine reaches Metal through MoltenVK, found when the program starts.
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT GLSLC OR NOT VULKAN_HEADERS)
+        message(STATUS "Viewer: not built. It needs Clang, and: brew install molten-vk vulkan-headers shaderc")
+        return()
+    endif()
+    enable_language(OBJCXX)
+    set(SCANFORGE_WEBFRONT_ENGINE WEBFRONT_EMBED_WKWEBVIEW)
+else()
+    message(STATUS "Viewer: the window is implemented on Linux and macOS; building the command line without it")
     return()
 endif()
 
@@ -22,7 +32,7 @@ CPMAddPackage(
     NAME WebFront
     GITHUB_REPOSITORY BareNative/WebFront
     GIT_TAG ${SCANFORGE_WEBFRONT_TAG}
-    OPTIONS "WEBFRONT_EMBED_WEBKITGTK ON" "WEBFRONT_BUILD_EXAMPLES OFF")
+    OPTIONS "${SCANFORGE_WEBFRONT_ENGINE} ON" "WEBFRONT_BUILD_EXAMPLES OFF")
 CPMAddPackage(NAME stb GITHUB_REPOSITORY nothings/stb GIT_TAG 31c1ad37456438565541f4919958214b6e762fb4 DOWNLOAD_ONLY YES)
 
 # The shaders, compiled to SPIR-V and put in the program with #embed.
@@ -64,11 +74,16 @@ target_include_directories(scanforge_engine SYSTEM PRIVATE ${stb_SOURCE_DIR} ${V
 target_link_libraries(scanforge_engine PUBLIC ScanForge::scanforge PRIVATE project_options project_warnings ${CMAKE_DL_LIBS})
 
 # The window and the interface: the only unit that includes WebFront, compiled without the modules. GCC 16 stops with an internal
-# error on WebFront's senders when -fmodules is given.
+# error on WebFront's senders when -fmodules is given. DeskGtk.hpp or DeskCocoa.hpp is what it knows of the system.
 add_library(scanforge_viewer STATIC src/Host.cpp)
 set_target_properties(scanforge_viewer PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(scanforge_viewer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(scanforge_viewer PUBLIC SCANFORGE_VIEWER)
 webfront_embed_directory(scanforge_viewer ${CMAKE_CURRENT_SOURCE_DIR}/assets CLASS ViewerAssets NAMESPACE scanforge::viewer)
 target_link_libraries(scanforge_viewer PRIVATE WebFront::WebFront scanforge_engine ${CMAKE_DL_LIBS})
+if(APPLE)
+    target_sources(scanforge_viewer PRIVATE src/Cocoa.mm)
+    set_source_files_properties(src/Cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(scanforge_viewer PRIVATE "-framework Cocoa" "-framework Metal" "-framework QuartzCore")
+endif()
 set(SCANFORGE_VIEWER_READY ON PARENT_SCOPE)

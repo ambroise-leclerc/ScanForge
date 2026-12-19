@@ -4,7 +4,6 @@
 // resolve averages. That average is what keeps hundreds of points in a pixel from sparkling.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
-#extension GL_EXT_shader_atomic_int64 : require
 layout(constant_id = 0) const bool COLOUR = false;
 layout(local_size_x = 128) in;
 layout(push_constant, scalar) uniform Push { Frame frame; uint firstBatch; } push;
@@ -44,15 +43,14 @@ void main() {
     const Batch batch = f.batches.at[push.firstBatch + gl_WorkGroupID.x];
     const uint first = gl_LocalInvocationIndex * PER_INVOCATION;
     if (first >= batch.count) return;
-    const Node n = f.nodes.at[batch.node];
-    Points points = Points(uint64_t(n.points.x) | (uint64_t(n.points.y) << 32));
+    Node n = f.nodes.at[batch.node];
     const uint last = min(first + PER_INVOCATION, batch.count);
     const int width = int(f.size.x), height = int(f.size.y);
     const vec3 scale = n.extent / 65535.0;
 
     for (uint i = first; i < last; ++i) {
         const uint index = batch.first + i;
-        const Point p = points.at[index];
+        const Point p = n.points.at[index];
         const uvec3 q = uvec3(p.xy & 0xFFFFu, p.xy >> 16, p.zi & 0xFFFFu);
         vec3 position = n.origin + vec3(q) * scale;
         const uint seed = index * 1973u + batch.node * 9277u;
@@ -132,8 +130,10 @@ void main() {
                 } else if (depth <= uintBitsToFloat(f.depths.at[pixel]) * 1.004 + spacing * 0.6) {
                     const uvec3 c = uvec3(min(colour * weight * 1024.0, vec3(16000.0)));
                     const uint w = uint(weight * 1024.0);
-                    atomicAdd(f.sums.at[pixel * 2u], uint64_t(c.r) | (uint64_t(c.g) << 32));
-                    atomicAdd(f.sums.at[pixel * 2u + 1u], uint64_t(c.b) | (uint64_t(w) << 32));
+                    atomicAdd(f.sums.at[pixel * 4u], c.r);
+                    atomicAdd(f.sums.at[pixel * 4u + 1u], c.g);
+                    atomicAdd(f.sums.at[pixel * 4u + 2u], c.b);
+                    atomicAdd(f.sums.at[pixel * 4u + 3u], w);
                 }
             }
     }

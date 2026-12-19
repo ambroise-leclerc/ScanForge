@@ -1,16 +1,21 @@
-// The window of the viewer: GTK 4 lends its surface to the engine through WebFront, and the page is drawn over it.
+// The window of the viewer: it lends its surface to the engine through WebFront, and the page is drawn over it. What depends on
+// the system is in DeskGtk.hpp and DeskCocoa.hpp.
 // This unit includes WebFront and knows nothing of the modules: see Backend.hpp.
 #include "../Viewer.hpp"
 #include "Backend.hpp"
 #include "Interface.hpp"
 
+#ifdef __APPLE__
+#include "DeskCocoa.hpp"
+#else
+#include "DeskGtk.hpp"
+#endif
+
 #include <webfront/Callers.hpp>
 #include <webfront/WebFront.hpp>
 #include <webfront/components/graphics/Desktop.hpp>
-#include <webfront/components/graphics/ImageSink.hpp>
 #include <webfront/components/graphics/RegionChannel.hpp>
 #include <webfront/components/graphics/Session.hpp>
-#include <webfront/frontend/WebKitGTKSurface.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -29,10 +34,6 @@
 #include <tuple>
 #include <vector>
 
-#include <dlfcn.h>
-
-namespace gfx = webfront::graphics;
-namespace gtk = webfront::frontend::gtksurface;
 namespace sv = scanforge::viewer;
 
 // What crosses the bridge, described field by field: in the page each is an array in this order, which `wf check` verifies.
@@ -96,80 +97,9 @@ struct ServerOnly {
 };
 using App = webfront::BasicWF<webfront::NetProvider, webfront::fs::DefaultFSWith<ScanForgeUI, ViewerAssets>, webfront::http::DefaultBuffersPolicy, ServerOnly>;
 
-/// GTK functions the adapter does not expose: the window hidden while the overlay is being proved, then shown at once.
-class Toolkit {
-   public:
-    void opacity(double value) const {
-        if (!toplevels || !item || !setOpacity) return;
-        if (void* window = item(toplevels(), 0)) setOpacity(window, value);
-    }
-    void fullscreen(bool on) const {
-        if (void* window = toplevels && item ? item(toplevels(), 0) : nullptr)
-            if (const auto call = on ? enter : leave) call(window);
-    }
-    void prepare() const {
-        void* s = settings ? settings() : nullptr;
-        if (!s || !set || !get) return;
-        set(s, "gtk-application-prefer-dark-theme", 1, nullptr);
-        // A session without a settings service leaves the resolution of the fonts at -1, of which WebKit makes a page scale that is
-        // not a number: the page is then laid out on 0 x 0.
-        int resolution = 0;
-        get(s, "gtk-xft-dpi", &resolution, nullptr);
-        if (resolution <= 0) set(s, "gtk-xft-dpi", 96 * 1024, nullptr);
-    }
-
-   private:
-    template <typename F>
-    static F find(const char* name) {
-        static void* library = dlopen("libgtk-4.so.1", RTLD_NOW | RTLD_LOCAL);
-        static void* objects = dlopen("libgobject-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
-        static void* models = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
-        for (void* where : {library, objects, models})
-            if (where)
-                if (void* found = dlsym(where, name)) return reinterpret_cast<F>(found);
-        return nullptr;
-    }
-    void* (*toplevels)() = find<void* (*)()>("gtk_window_get_toplevels");
-    void* (*item)(void*, unsigned) = find<void* (*)(void*, unsigned)>("g_list_model_get_item");
-    void (*setOpacity)(void*, double) = find<void (*)(void*, double)>("gtk_widget_set_opacity");
-    void (*enter)(void*) = find<void (*)(void*)>("gtk_window_fullscreen");
-    void (*leave)(void*) = find<void (*)(void*)>("gtk_window_unfullscreen");
-    void* (*settings)() = find<void* (*)()>("gtk_settings_get_default");
-    void (*set)(void*, const char*, ...) = find<void (*)(void*, const char*, ...)>("g_object_set");
-    void (*get)(void*, const char*, ...) = find<void (*)(void*, const char*, ...)>("g_object_get");
-};
-
-void pumpFor(gtk::Window& window, std::chrono::milliseconds duration) {
+void pumpFor(Window& window, std::chrono::milliseconds duration) {
     for (const auto until = Clock::now() + duration; Clock::now() < until;)
         if (!window.pump()) std::this_thread::sleep_for(1ms);
-}
-
-/// Gives the engine's images to the window without a copy, if this display can read one back as it was drawn.
-std::optional<PixelFormat> validate(gtk::Window& window, Backend& backend, std::string& why) {
-    for (std::size_t index = 0;; ++index) {
-        PixelFormat tried{};
-        bool more = false;
-        const auto result = window.validateImport([&](const std::vector<gfx::DmabufFormat>& accepted) -> std::expected<gtk::Window::Probe, std::string> {
-            std::vector<PixelFormat> known;
-            for (const auto& f : accepted)
-                known.push_back({f.fourcc, f.modifier});
-            const auto formats = backend.exportableFormats(known);
-            if (index >= formats.size()) return std::unexpected("the card and the display share no image format");
-            tried = formats[index];
-            more = index + 1 < formats.size();
-            std::uint32_t colour = 0;
-            std::function<void()> released;
-            const auto image = backend.renderProbe(tried, colour, released);
-            if (!image) return std::unexpected(image.error());
-            gfx::DmabufImage described{.width = image->width, .height = image->height, .fourcc = image->format.fourcc, .modifier = image->format.modifier};
-            for (const auto& p : image->planes)
-                described.planes.push_back({p.fd, p.offset, p.stride});
-            return gtk::Window::Probe{std::move(described), colour, std::move(released)};
-        });
-        if (result) return tried;
-        why = result.error();
-        if (!more) return std::nullopt;
-    }
 }
 
 PointerInput translate(const gfx::SceneInput& input) {
@@ -230,15 +160,7 @@ class Loop {
             const auto pixels = geometry ? geometry->pixels() : gfx::PixelRect{};
             for (const auto& input : queue.drain())
                 backend.input(translate(input));
-            auto* sink = static_cast<gfx::ImageSink*>(lease->native());
-            Present present;
-            present.shared = [&](const SharedImage& image, std::function<void()> released) {
-                gfx::DmabufImage described{.width = image.width, .height = image.height, .fourcc = image.format.fourcc, .modifier = image.format.modifier};
-                for (const auto& p : image.planes)
-                    described.planes.push_back({p.fd, p.offset, p.stride});
-                return sink->presentDmabuf(described, std::move(released));
-            };
-            present.copied = [&](std::uint32_t width, std::uint32_t height, const std::uint8_t* bgra) { return sink->presentCpu({width, height, std::size_t{width} * 4, bgra}); };
+            const Present present = Desk::present(lease->native());
             if (pixels.width > 0 && pixels.height > 0)
                 static_cast<void>(backend.frame(static_cast<std::uint32_t>(pixels.width), static_cast<std::uint32_t>(pixels.height), geometry->scale, present));
             lease->release();
@@ -349,11 +271,11 @@ void installCommands(App& app, Backend& backend, Page& page, Shared& shared, con
     };
 }
 
-/// Plays a scenario and records the window, page included, as the renderer of GTK composes it (docs/CAPTURE.md). The gestures
+/// Plays a scenario and records the window, page included, as it is composed (docs/CAPTURE.md). The gestures
 /// enter where those of the window do; a ring on the page shows where the finger is.
 class Scenario {
    public:
-    Scenario(gtk::Window& w, Backend& b, std::string directory) : window(w), backend(b), output(std::move(directory)) { std::filesystem::create_directories(output); }
+    Scenario(Window& w, const Desk& d, Backend& b, std::string directory) : window(w), desk(d), backend(b), output(std::move(directory)) { std::filesystem::create_directories(output); }
 
     int play(const std::string& path) {
         std::ifstream file(path);
@@ -383,7 +305,7 @@ class Scenario {
     bool run(const std::string& command, const std::string& rest) {
         std::istringstream words(rest);
         std::vector<double> n;
-        if (command != "js" && command != "open" && command != "shot" && command != "begin" && command != "print")
+        if (command != "js" && command != "open" && command != "shot" && command != "begin" && command != "print" && command != "expect" && command != "press")
             for (double v; words >> v;) n.push_back(v);
         const auto given = [&](std::size_t count) { return n.size() >= count; };
         if (command == "open") backend.open(rest, "");
@@ -393,6 +315,30 @@ class Scenario {
         } else if (command == "print") {
             std::printf("%s\n", window.evaluate("String(" + rest + ")").value_or("no answer").c_str());
             std::fflush(stdout);
+        }
+        else if (command == "expect") {  // what the scenario proves: a failure ends it
+            const auto answer = window.evaluate("String(Boolean(" + rest + "))");
+            if (answer.value_or("") != "true") {
+                std::cerr << "not true: " << rest << '\n';
+                return false;
+            }
+        } else if (command == "press") {  // a click of the system's mouse on an element of the page, as a hand would
+            const auto where = window.evaluate("(() => { const r = document.querySelector('" + rest + "').getBoundingClientRect(); return (r.x + r.width / 2) + ' ' + (r.y + r.height / 2); })()");
+            double x = 0, y = 0;
+            if (!where || std::sscanf(where->c_str(), "%lf %lf", &x, &y) != 2) return false;
+            if (!desk.mouse(3, x, y)) return false;
+            idle(0.15);
+            static_cast<void>(desk.mouse(0, x, y));
+            idle(0.08);
+            static_cast<void>(desk.mouse(2, x, y));
+            idle(0.2);
+        } else if (command == "pull" && given(5)) {  // x0 y0 x1 y1 seconds: a drag of the system's mouse, routed by the window
+            if (!desk.mouse(3, n[0], n[1])) return false;
+            idle(0.15);
+            static_cast<void>(desk.mouse(0, n[0], n[1]));
+            glide(n[4], [&](double t) { static_cast<void>(desk.mouse(1, std::lerp(n[0], n[2], t), std::lerp(n[1], n[3], t))); });
+            static_cast<void>(desk.mouse(2, n[2], n[3]));
+            idle(0.2);
         }
         else if (command == "wait" && given(1)) idle(n[0]);
         else if (command == "settle" && given(1)) {
@@ -472,25 +418,20 @@ class Scenario {
         recording.clear();
     }
     bool shoot(const std::string& name) {
-        const auto image = window.renderContent();
-        if (!image) {
-            std::cerr << "no image: " << image.error() << '\n';
+        int width = 0, height = 0;
+        std::string rgb;
+        if (const auto taken = desk.picture(width, height, rgb); !taken) {
+            std::cerr << "no image: " << taken.error() << '\n';
             return false;
         }
         std::ofstream file(std::filesystem::path(output) / name, std::ios::binary);
-        file << "P6\n" << image->width << ' ' << image->height << "\n255\n";
-        const auto count = image->pixels.size() / 4;
-        std::string rgb(count * 3, '\0');
-        for (std::size_t i = 0; i < count; ++i) {
-            rgb[i * 3] = static_cast<char>(image->pixels[i * 4 + 2]);
-            rgb[i * 3 + 1] = static_cast<char>(image->pixels[i * 4 + 1]);
-            rgb[i * 3 + 2] = static_cast<char>(image->pixels[i * 4]);
-        }
+        file << "P6\n" << width << ' ' << height << "\n255\n";
         file.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
         return static_cast<bool>(file);
     }
 
-    gtk::Window& window;
+    Window& window;
+    const Desk& desk;
     Backend& backend;
     std::string output, recording;
     double rate{30};
@@ -501,41 +442,30 @@ class Scenario {
 }  // namespace
 
 int run(const Options& options) {
-    gtk::Options windowOptions;
-    windowOptions.title = "ScanForge";
-    windowOptions.layout = gtk::Layout::overlay;
-    if (std::sscanf(options.size.c_str(), "%dx%d", &windowOptions.width, &windowOptions.height) != 2 || windowOptions.width < 320 || windowOptions.height < 240) {
+    int width = 0, height = 0;
+    if (std::sscanf(options.size.c_str(), "%dx%d", &width, &height) != 2 || width < 320 || height < 240) {
         std::cerr << "--size expects a width and a height, as 1600x1000\n";
         return 2;
     }
-    std::shared_ptr<gtk::Window> window;
+    std::shared_ptr<Window> window;
     try {
-        window = gtk::Window::create(windowOptions);
+        window = Desk::create("ScanForge", width, height, !options.script.empty());
     } catch (const std::exception& error) {
         std::cerr << "The viewer cannot open a window: " << error.what() << '\n';
         return 77;
     }
-    // After the window: WebKitGTK repairs the environment of a Snap terminal, which is only safe before the first thread.
+    // After the window, on Linux: WebKitGTK repairs the environment of a Snap terminal, which is only safe before the first thread.
     std::string why;
     const auto backend = Backend::create(why, options.budgetMillions);
     if (!why.empty()) {
         std::cerr << "The viewer cannot start: " << why << ".\n";
         return 77;
     }
-    const Toolkit toolkit;
-    toolkit.prepare();
-    window->holdSurface(true);
-    toolkit.opacity(0.004);  // the proof of the overlay draws test colours nobody has to see; at 0, GTK would not draw at all
-    window->show();
-    for (const auto limit = Clock::now() + 10s; Clock::now() < limit && (window->pictureSize().first <= 0 || window->environment().renderer.empty());)
-        pumpFor(*window, 10ms);
-    const auto format = validate(*window, *backend, why);
-    if (!format) std::cerr << "The images of the card are copied by the processor: " << why << '\n';
-    if (const auto proof = window->qualifyOverlay(); !proof) {
-        std::cerr << "This display cannot draw the interface over the scene: " << proof.error() << '\n';
+    Desk desk{window};
+    if (why = desk.prepare(*backend); !why.empty()) {
+        std::cerr << "This display cannot draw the interface over the scene: " << why << '\n';
         return 77;
     }
-    window->holdSurface(false);
 
     // Before the application, which outlives nothing of what its callbacks use.
     Page page;
@@ -545,7 +475,7 @@ int run(const Options& options) {
     App app{webfront::WebFrontConfig{.port = "0"}};
     gfx::RegionChannel<App> regions{router, [&shared] { return shared.get(); }};
     regions.install(app);
-    installCommands(app, *backend, page, shared, [&toolkit](bool on) { toolkit.fullscreen(on); });
+    installCommands(app, *backend, page, shared, [&desk](bool on) { desk.fullscreen(on); });
     app.start();
     const auto port = ServerOnly::port();
     if (port.empty()) {
@@ -553,9 +483,8 @@ int run(const Options& options) {
         return 1;
     }
 
-    const auto presentation = format ? gfx::Presentation::imageImport : gfx::Presentation::cpuImageCopy;
     gfx::AttachOptions attach;
-    attach.capabilities = {.preferred = {gfx::Composition::overlay, presentation, gfx::InputRouting::regions}, .fallbacks = {{gfx::Composition::overlay, gfx::Presentation::cpuImageCopy, gfx::InputRouting::regions}}};
+    attach.capabilities = desk.request();
     attach.url = "http://127.0.0.1:" + port + "/index.html";
     attach.proofs = app.viewProofs();
     auto attaching = gfx::attachDesktop(window->interfaceLoop().executor(), window, std::move(attach));
@@ -567,7 +496,7 @@ int run(const Options& options) {
         return 1;
     }
     const auto session = std::make_shared<gfx::Session>(std::move(*attached));
-    backend->presentAs(session->selection().configuration.presentation == gfx::Presentation::imageImport ? format : std::nullopt);
+    desk.attached(*backend, *session);
     {
         const std::scoped_lock lock{shared.mutex};
         shared.session = session;
@@ -579,10 +508,10 @@ int run(const Options& options) {
     {
         Loop loop{session->surface(), *backend, *queue};
         for (int step = 0; step <= 24 && !window->closed(); ++step) {  // the window appears
-            toolkit.opacity(step / 24.0);
+            desk.opacity(step / 24.0);
             pumpFor(*window, 12ms);
         }
-        if (!options.script.empty()) status = Scenario{*window, *backend, options.recordDirectory.empty() ? "." : options.recordDirectory}.play(options.script);
+        if (!options.script.empty()) status = Scenario{*window, desk, *backend, options.recordDirectory.empty() ? "." : options.recordDirectory}.play(options.script);
         else
             while (!window->closed()) pumpFor(*window, 20ms);
         window->routeInputs({});

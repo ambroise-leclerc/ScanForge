@@ -1,5 +1,9 @@
 module;
 #define VK_NO_PROTOTYPES
+#ifdef __APPLE__
+#define VK_USE_PLATFORM_METAL_EXT
+#define VK_ENABLE_BETA_EXTENSIONS
+#endif
 #include <vulkan/vulkan.h>
 #include <dlfcn.h>
 #include <unistd.h>
@@ -89,6 +93,9 @@ struct Engine::Impl {
     SF_DEVICE_FUNCTIONS(X)
 #undef X
     PFN_vkGetMemoryFdKHR vkGetMemoryFdKHR{nullptr};
+#ifdef __APPLE__
+    PFN_vkExportMetalObjectsEXT vkExportMetalObjectsEXT{nullptr};
+#endif
 
     struct Buffer {
         VkBuffer handle{nullptr};
@@ -96,6 +103,7 @@ struct Engine::Impl {
         VkDeviceSize size{0};
         std::uint64_t address{0};
         std::uint8_t* mapped{nullptr};
+        void* metal{nullptr};  ///< The same memory as an `id<MTLBuffer>`, where there is Metal.
     };
     struct Texture {
         VkImage handle{nullptr};
@@ -185,7 +193,7 @@ struct Engine::Impl {
             if ((bits & (1U << t)) && (memory.memoryTypes[t].propertyFlags & wanted) == wanted) return t;
         return VK_MAX_MEMORY_TYPES;
     }
-    Buffer makeBuffer(VkDeviceSize size, bool host, bool cached = false) {
+    Buffer makeBuffer(VkDeviceSize size, bool host, bool cached = false, [[maybe_unused]] bool shown = false) {
         Buffer b;
         auto info = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
         info.size = size;
@@ -197,6 +205,12 @@ struct Engine::Impl {
         flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         auto allocate = make<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
         allocate.pNext = &flags;
+#ifdef __APPLE__
+        auto exportable = make<VkExportMetalObjectCreateInfoEXT>(VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT);
+        exportable.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_BUFFER_BIT_EXT;
+        shown = shown && vkExportMetalObjectsEXT;
+        if (shown) flags.pNext = &exportable;
+#endif
         allocate.allocationSize = needs.size;
         constexpr VkMemoryPropertyFlags visible = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         allocate.memoryTypeIndex = !host ? memoryType(needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
@@ -216,6 +230,16 @@ struct Engine::Impl {
             vkMapMemory(device, b.memory, 0, VK_WHOLE_SIZE, 0, &mapped);
             b.mapped = static_cast<std::uint8_t*>(mapped);
         }
+#ifdef __APPLE__
+        if (shown) {
+            auto buffer = make<VkExportMetalBufferInfoEXT>(VK_STRUCTURE_TYPE_EXPORT_METAL_BUFFER_INFO_EXT);
+            buffer.memory = b.memory;
+            auto objects = make<VkExportMetalObjectsInfoEXT>(VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT);
+            objects.pNext = &buffer;
+            vkExportMetalObjectsEXT(device, &objects);
+            b.metal = buffer.mtlBuffer;
+        }
+#endif
         return b;
     }
     void destroyBuffer(Buffer& b) {
@@ -292,8 +316,16 @@ struct Engine::Impl {
     }
 
     std::string start() {
+#ifdef __APPLE__
+        // MoltenVK, beside the program or from Homebrew; then the loader of an SDK.
+        for (const char* path : {"@executable_path/../Frameworks/libMoltenVK.dylib", "@executable_path/../lib/libMoltenVK.dylib", "/opt/homebrew/lib/libMoltenVK.dylib",
+                                 "/usr/local/lib/libMoltenVK.dylib", "libMoltenVK.dylib", "/usr/local/lib/libvulkan.1.dylib", "libvulkan.1.dylib"})
+            if ((library = dlopen(path, RTLD_NOW | RTLD_LOCAL))) break;
+        if (!library) return "MoltenVK is not installed (brew install molten-vk)";
+#else
         library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
         if (!library) return "the Vulkan loader (libvulkan.so.1) is not installed";
+#endif
         const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(library, "vkGetInstanceProcAddr"));
         const auto create = getProc ? reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance")) : nullptr;
         if (!create) return "the Vulkan loader cannot create an instance";
@@ -302,6 +334,20 @@ struct Engine::Impl {
         application.apiVersion = VK_API_VERSION_1_3;
         auto instanceInfo = make<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
         instanceInfo.pApplicationInfo = &application;
+#ifdef __APPLE__
+        // The loader hides a driver that is not entirely conformant from who does not ask for it; MoltenVK alone needs nothing.
+        const char* const portable = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
+        const auto enumerate = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(getProc(nullptr, "vkEnumerateInstanceExtensionProperties"));
+        std::uint32_t offered = 0;
+        if (enumerate) enumerate(nullptr, &offered, nullptr);
+        std::vector<VkExtensionProperties> instanceExtensions(offered);
+        if (enumerate) enumerate(nullptr, &offered, instanceExtensions.data());
+        if (std::ranges::any_of(instanceExtensions, [&](const auto& e) { return std::string_view(e.extensionName) == portable; })) {
+            instanceInfo.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+            instanceInfo.enabledExtensionCount = 1;
+            instanceInfo.ppEnabledExtensionNames = &portable;
+        }
+#endif
         if (create(&instanceInfo, nullptr, &instance) != VK_SUCCESS) return "there is no Vulkan 1.3 driver";
 #define X(function) function = reinterpret_cast<PFN_##function>(getProc(instance, #function));
         SF_INSTANCE_FUNCTIONS(X)
@@ -322,8 +368,8 @@ struct Engine::Impl {
             auto features = make<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
             features.pNext = &features12;
             vkGetPhysicalDeviceFeatures2(candidate, &features);
-            if (!features12.shaderBufferInt64Atomics || !features12.bufferDeviceAddress || !features12.scalarBlockLayout || !features.features.shaderInt64) {
-                lacking = std::format("{} lacks 64-bit atomics or buffer addresses, which the rasteriser of points needs", properties.deviceName);
+            if (!features12.bufferDeviceAddress || !features12.scalarBlockLayout) {
+                lacking = std::format("{} lacks buffer addresses, which the rasteriser of points needs", properties.deviceName);
                 continue;
             }
             std::uint32_t families = 0;
@@ -351,16 +397,19 @@ struct Engine::Impl {
         if (exports) extensions = {"VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier"};
         foreign = exports && has("VK_EXT_queue_family_foreign");
         if (foreign) extensions.push_back("VK_EXT_queue_family_foreign");
+#ifdef __APPLE__
+        for (const char* e : {VK_EXT_METAL_OBJECTS_EXTENSION_NAME, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME})
+            if (has(e)) extensions.push_back(e);
+#endif
         const float priority = 1;
         auto queueInfo = make<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
         queueInfo.queueFamilyIndex = family;
         queueInfo.queueCount = 1;
         queueInfo.pQueuePriorities = &priority;
         auto features12 = make<VkPhysicalDeviceVulkan12Features>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
-        features12.shaderBufferInt64Atomics = features12.bufferDeviceAddress = features12.scalarBlockLayout = VK_TRUE;
+        features12.bufferDeviceAddress = features12.scalarBlockLayout = VK_TRUE;
         auto features = make<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
         features.pNext = &features12;
-        features.features.shaderInt64 = VK_TRUE;
         auto deviceInfo = make<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
         deviceInfo.pNext = &features;
         deviceInfo.queueCreateInfoCount = 1;
@@ -372,6 +421,9 @@ struct Engine::Impl {
         SF_DEVICE_FUNCTIONS(X)
 #undef X
         if (exports) vkGetMemoryFdKHR = reinterpret_cast<PFN_vkGetMemoryFdKHR>(vkGetDeviceProcAddr(device, "vkGetMemoryFdKHR"));
+#ifdef __APPLE__
+        if (has(VK_EXT_METAL_OBJECTS_EXTENSION_NAME)) vkExportMetalObjectsEXT = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(vkGetDeviceProcAddr(device, "vkExportMetalObjectsEXT"));
+#endif
         vkGetDeviceQueue(device, family, 0, &queue);
 
         auto poolInfo = make<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
@@ -499,7 +551,7 @@ struct Engine::Impl {
         if (w == width && h == height) return {};
         dropSizes();
         // Read by the processor when the window cannot take the image of the card.
-        pixels = makeBuffer(static_cast<VkDeviceSize>(w) * h * 4, !format, !format);
+        pixels = makeBuffer(static_cast<VkDeviceSize>(w) * h * 4, !format, !format, !format);
         if (!pixels.handle) return std::unexpected(std::format("the card has no memory for an image of {} x {}", w, h));
         width = w;
         height = h;
@@ -984,8 +1036,11 @@ std::expected<void, std::string> Engine::render(const View& view, const Look& lo
     v.measured.waitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
     std::array<std::uint64_t, 3> stamps{};
     if (v.vkGetQueryPoolResults(v.device, v.queries, 0, 3, sizeof(stamps), stamps.data(), 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
-        v.measured.pointsMs = static_cast<double>(stamps[1] - stamps[0]) * static_cast<double>(v.tick) * 1e-6;
-        v.measured.gpuMs = static_cast<double>(stamps[2] - stamps[0]) * static_cast<double>(v.tick) * 1e-6;
+        const auto since = [&](std::size_t i) { return stamps[i] > stamps[0] ? static_cast<double>(stamps[i] - stamps[0]) * static_cast<double>(v.tick) * 1e-6 : 0.0; };
+        v.measured.pointsMs = since(1);
+        v.measured.gpuMs = since(2);
+        // Metal dates a whole command buffer, not its middle: the time waited is then the best that is known.
+        if (v.measured.gpuMs <= 0) v.measured.gpuMs = v.measured.waitMs;
     }
     v.measured.samples = v.samples;
     t.fresh = false;
@@ -1002,7 +1057,9 @@ std::expected<void, std::string> Engine::render(const View& view, const Look& lo
             held->inUse = false;
             return shown;
         }
-    } else if (present.copied && v.pixels.mapped)
+    } else if (present.metal && v.pixels.metal)
+        return present.metal(w, h, v.pixels.metal);
+    else if (present.copied && v.pixels.mapped)
         return present.copied(w, h, v.pixels.mapped);
     return {};
 }

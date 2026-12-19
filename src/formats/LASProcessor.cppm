@@ -109,7 +109,7 @@ class LASProcessor {
         bool getEdgeOfFlightLine() const { return edgeOfFlightLine; }
 
         void setReturnInfo(uint8_t returnNum, uint8_t numReturns, bool scanDir = false, bool edgeOfFlight = false) {
-            returnInfo = (returnNum & 0x0F) | ((numReturns & 0x0F) << 4);
+            returnInfo = static_cast<uint8_t>((returnNum & 0x0F) | ((numReturns & 0x0F) << 4));
             scanDirection = scanDir;
             edgeOfFlightLine = edgeOfFlight;
         }
@@ -211,12 +211,12 @@ class LASProcessor {
         if (!pointCloud.empty()) {
             auto [minPt, maxPt] = pointCloud.getBoundingBox();
 
-            header.minX = minPt.x;
-            header.maxX = maxPt.x;
-            header.minY = minPt.y;
-            header.maxY = maxPt.y;
-            header.minZ = minPt.z;
-            header.maxZ = maxPt.z;
+            header.minX = static_cast<double>(minPt.x);
+            header.maxX = static_cast<double>(maxPt.x);
+            header.minY = static_cast<double>(minPt.y);
+            header.maxY = static_cast<double>(maxPt.y);
+            header.minZ = static_cast<double>(minPt.z);
+            header.maxZ = static_cast<double>(maxPt.z);
 
             // Use appropriate scale factors (typically 0.01 for meter precision)
             header.xScaleFactor = header.yScaleFactor = header.zScaleFactor = 0.01;
@@ -496,9 +496,9 @@ class LASProcessor {
         // Write RGB if required
         if (header.hasRGB()) {
             // Convert from 8-bit to 16-bit
-            uint16_t r = static_cast<uint16_t>(point.color.r) << 8;
-            uint16_t g = static_cast<uint16_t>(point.color.g) << 8;
-            uint16_t b = static_cast<uint16_t>(point.color.b) << 8;
+            uint16_t r = static_cast<uint16_t>(point.color.r << 8);
+            uint16_t g = static_cast<uint16_t>(point.color.g << 8);
+            uint16_t b = static_cast<uint16_t>(point.color.b << 8);
 
             if (!writeBinary(file, r) || !writeBinary(file, g) || !writeBinary(file, b)) {
                 return false;
