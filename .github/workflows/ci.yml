@@ -15,7 +15,7 @@ jobs:
   linux:
     name: Linux, GCC 16.1 (${{ matrix.name }})
     runs-on: ubuntu-latest
-    # Pinned: GCC 16.2 damages the interfaces of some modules.
+    # Pinned: GCC 16.2 was found to damage the interfaces of some modules. The experimental job below watches newer releases.
     container: gcc:16.1.0
     strategy:
       fail-fast: false
@@ -57,6 +57,64 @@ jobs:
           # The badge workflow looks for this name.
           name: ${{ strategy.job-index == 0 && 'test-results-ubuntu-latest' || format('test-results-{0}', strategy.job-index) }}
           path: build/results.xml
+
+  linux-clang:
+    name: Linux, Clang ${{ matrix.clang }} with libc++
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The matrix of docs/TOOLCHAINS.md. Clang 19 is not there: its libc++ lacks std::jthread and std::from_chars of a double.
+        clang: [20, 21]
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl ninja-build wget git \
+            clang-${{ matrix.clang }} clang-tools-${{ matrix.clang }} libc++-${{ matrix.clang }}-dev libc++abi-${{ matrix.clang }}-dev
+          wget -q -O- "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+      - uses: ambroise-leclerc/cppmcache@v0.7.0
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSCANFORGE_BUILD_VIEWER=OFF
+          -DCMAKE_CXX_COMPILER=clang++-${{ matrix.clang }} -DCMAKE_CXX_FLAGS=-stdlib=libc++
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
+      - name: Statistics of the cache
+        if: always()
+        run: cppmcache -s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-linux-clang-${{ matrix.clang }}
+          path: build/results.xml
+
+  # Not a supported toolchain: it says when a newer GCC can replace the pinned one.
+  linux-gcc-next:
+    name: Linux, newest GCC 16 (experimental)
+    runs-on: ubuntu-latest
+    container: gcc:16
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y ninja-build pkg-config wget git libwebkitgtk-6.0-dev libvulkan-dev glslc
+          wget -q -O- "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - uses: ambroise-leclerc/cppmcache@v0.7.0
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSCANFORGE_BUILD_VIEWER=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
 
   macos:
     name: macOS, Clang (viewer)
