@@ -82,9 +82,10 @@ set_target_properties(scanforge_viewer PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(scanforge_viewer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(scanforge_viewer PUBLIC SCANFORGE_VIEWER)
 if(MSVC)
-    # getenv and sscanf are standard C++; MSVC reports them as unsafe.
-    target_compile_definitions(scanforge_engine PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_compile_definitions(scanforge_viewer PRIVATE _CRT_SECURE_NO_WARNINGS)
+    # getenv and sscanf are standard C++; MSVC reports them as unsafe. The warning is turned off rather than its macro defined:
+    # the declarations come from the `std` module, which is built without it.
+    target_compile_options(scanforge_engine PRIVATE /wd4996)
+    target_compile_options(scanforge_viewer PRIVATE /wd4996)
 endif()
 if(APPLE)
     target_compile_options(scanforge_viewer PRIVATE -fblocks)
