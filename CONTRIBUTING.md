@@ -77,12 +77,24 @@ To ensure consistency, we use `.clang-format` and `.clang-tidy` to enforce our c
 
 Please run these tools on your code before submitting a pull request.
 
+## Building and Testing
+
+The commands are in the [README](README.md#build), the compilers and platforms that are supported in [docs/TOOLCHAINS.md](docs/TOOLCHAINS.md).
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+A change of `viewer/ui/` also needs `wf check` and `wf embed ScanForgeUI`, and the generated header is committed.
+
 ## Pull Requests
 
 - **One commit per pull request.**
 - The pull request (PR) title must reference the related issue or feature (e.g., `Add CameraManager class [#42]`).
 - Provide a clear description of the changes and the motivation.
-- Ensure your branch is up to date with `develop` before submitting.
+- Ensure your branch is up to date with `main` before submitting.
 - All code must pass CI checks and tests before merging.
 - Request a review from at least one maintainer.
 
