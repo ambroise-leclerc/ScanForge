@@ -45,6 +45,8 @@ target_compile_features(scanforgeUnitTests PRIVATE cxx_std_23)
 target_compile_options(scanforgeUnitTests PRIVATE
     $<$<OR:$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>,$<CXX_COMPILER_ID:GNU>>:
         -Wall -Wextra -Wpedantic>
+    # After -Wpedantic, which would report the __COUNTER__ of Catch2's macros.
+    $<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>
     $<$<CXX_COMPILER_ID:MSVC>:
         /W4>
 )

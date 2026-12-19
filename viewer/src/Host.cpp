@@ -1,4 +1,4 @@
-// The window of the viewer: GTK 4 lends its surface to the engine through WebFront, and the page is drawn over it.
+// The window of the viewer: GTK 4, Cocoa or Win32 lends its surface to the engine through WebFront, and the page is drawn over it.
 // This unit includes WebFront and knows nothing of the modules: see Backend.hpp.
 #include "../Viewer.hpp"
 #include "Backend.hpp"
@@ -10,7 +10,13 @@
 #include <webfront/components/graphics/ImageSink.hpp>
 #include <webfront/components/graphics/RegionChannel.hpp>
 #include <webfront/components/graphics/Session.hpp>
+#if defined(_WIN32)
+#include <webfront/frontend/WebView2Surface.hpp>
+#elif defined(__APPLE__)
+#include <webfront/frontend/WKWebViewSurface.hpp>
+#else
 #include <webfront/frontend/WebKitGTKSurface.hpp>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -29,10 +35,18 @@
 #include <tuple>
 #include <vector>
 
+#if !defined(_WIN32) && !defined(__APPLE__)
 #include <dlfcn.h>
+#endif
 
 namespace gfx = webfront::graphics;
-namespace gtk = webfront::frontend::gtksurface;
+#if defined(_WIN32)
+namespace desktop = webfront::frontend::win32surface;
+#elif defined(__APPLE__)
+namespace desktop = webfront::frontend::cocoasurface;
+#else
+namespace desktop = webfront::frontend::gtksurface;
+#endif
 namespace sv = scanforge::viewer;
 
 // What crosses the bridge, described field by field: in the page each is an array in this order, which `wf check` verifies.
@@ -96,6 +110,53 @@ struct ServerOnly {
 };
 using App = webfront::BasicWF<webfront::NetProvider, webfront::fs::DefaultFSWith<ScanForgeUI, ViewerAssets>, webfront::http::DefaultBuffersPolicy, ServerOnly>;
 
+#if defined(_WIN32)
+/// What the adapter does not expose: the window over the whole screen, and back.
+class Toolkit {
+   public:
+    void opacity(double) const {}
+    void fullscreen(desktop::Window& window, bool on) {
+        const HWND handle = window.nativeWindow();
+        if (!handle || on == full) return;
+        full = on;
+        if (on) {
+            MONITORINFO monitor{.cbSize = sizeof(MONITORINFO)};
+            if (!GetWindowPlacement(handle, &placement) || !GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+            style = GetWindowLongPtrW(handle, GWL_STYLE);
+            SetWindowLongPtrW(handle, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+            const RECT& r = monitor.rcMonitor;
+            SetWindowPos(handle, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        } else {
+            SetWindowLongPtrW(handle, GWL_STYLE, style);
+            SetWindowPlacement(handle, &placement);
+            SetWindowPos(handle, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+    }
+    void prepare() const {}
+
+   private:
+    bool full{false};
+    LONG_PTR style{0};
+    WINDOWPLACEMENT placement{.length = sizeof(WINDOWPLACEMENT)};
+};
+#elif defined(__APPLE__)
+/// What the adapter does not expose: the window over the whole screen, and back.
+class Toolkit {
+   public:
+    void opacity(double) const {}
+    void fullscreen(desktop::Window& window, bool on) {
+        using webfront::frontend::detail::cocoawindow::msg;
+        const id handle = window.nativeWindow();
+        if (!handle || on == full) return;
+        full = on;
+        msg<void>(handle, "toggleFullScreen:", static_cast<id>(nullptr));
+    }
+    void prepare() const {}
+
+   private:
+    bool full{false};
+};
+#else
 /// GTK functions the adapter does not expose: the window hidden while the overlay is being proved, then shown at once.
 class Toolkit {
    public:
@@ -103,7 +164,7 @@ class Toolkit {
         if (!toplevels || !item || !setOpacity) return;
         if (void* window = item(toplevels(), 0)) setOpacity(window, value);
     }
-    void fullscreen(bool on) const {
+    void fullscreen(desktop::Window&, bool on) const {
         if (void* window = toplevels && item ? item(toplevels(), 0) : nullptr)
             if (const auto call = on ? enter : leave) call(window);
     }
@@ -138,18 +199,20 @@ class Toolkit {
     void (*set)(void*, const char*, ...) = find<void (*)(void*, const char*, ...)>("g_object_set");
     void (*get)(void*, const char*, ...) = find<void (*)(void*, const char*, ...)>("g_object_get");
 };
+#endif
 
-void pumpFor(gtk::Window& window, std::chrono::milliseconds duration) {
+void pumpFor(desktop::Window& window, std::chrono::milliseconds duration) {
     for (const auto until = Clock::now() + duration; Clock::now() < until;)
         if (!window.pump()) std::this_thread::sleep_for(1ms);
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)
 /// Gives the engine's images to the window without a copy, if this display can read one back as it was drawn.
-std::optional<PixelFormat> validate(gtk::Window& window, Backend& backend, std::string& why) {
+std::optional<PixelFormat> validate(desktop::Window& window, Backend& backend, std::string& why) {
     for (std::size_t index = 0;; ++index) {
         PixelFormat tried{};
         bool more = false;
-        const auto result = window.validateImport([&](const std::vector<gfx::DmabufFormat>& accepted) -> std::expected<gtk::Window::Probe, std::string> {
+        const auto result = window.validateImport([&](const std::vector<gfx::DmabufFormat>& accepted) -> std::expected<desktop::Window::Probe, std::string> {
             std::vector<PixelFormat> known;
             for (const auto& f : accepted)
                 known.push_back({f.fourcc, f.modifier});
@@ -164,13 +227,14 @@ std::optional<PixelFormat> validate(gtk::Window& window, Backend& backend, std::
             gfx::DmabufImage described{.width = image->width, .height = image->height, .fourcc = image->format.fourcc, .modifier = image->format.modifier};
             for (const auto& p : image->planes)
                 described.planes.push_back({p.fd, p.offset, p.stride});
-            return gtk::Window::Probe{std::move(described), colour, std::move(released)};
+            return desktop::Window::Probe{std::move(described), colour, std::move(released)};
         });
         if (result) return tried;
         why = result.error();
         if (!more) return std::nullopt;
     }
 }
+#endif
 
 PointerInput translate(const gfx::SceneInput& input) {
     using Kind = PointerInput::Kind;
@@ -221,6 +285,7 @@ class Loop {
         while (!stop.stop_requested()) {
             auto lease = surface.borrow();
             if (!lease || !lease->current()) {
+                backend.releaseWindow();  // while the lease, if any, still keeps the window's surface
                 const auto state = surface.wait(seen, 50ms);
                 seen = state.revision;
                 if (state.state == gfx::SurfaceState::detached) return;
@@ -230,8 +295,11 @@ class Loop {
             const auto pixels = geometry ? geometry->pixels() : gfx::PixelRect{};
             for (const auto& input : queue.drain())
                 backend.input(translate(input));
-            auto* sink = static_cast<gfx::ImageSink*>(lease->native());
             Present present;
+#if defined(_WIN32) || defined(__APPLE__)
+            present.window = lease->native();
+#else
+            auto* sink = static_cast<gfx::ImageSink*>(lease->native());
             present.shared = [&](const SharedImage& image, std::function<void()> released) {
                 gfx::DmabufImage described{.width = image.width, .height = image.height, .fourcc = image.format.fourcc, .modifier = image.format.modifier};
                 for (const auto& p : image.planes)
@@ -239,6 +307,7 @@ class Loop {
                 return sink->presentDmabuf(described, std::move(released));
             };
             present.copied = [&](std::uint32_t width, std::uint32_t height, const std::uint8_t* bgra) { return sink->presentCpu({width, height, std::size_t{width} * 4, bgra}); };
+#endif
             if (pixels.width > 0 && pixels.height > 0)
                 static_cast<void>(backend.frame(static_cast<std::uint32_t>(pixels.width), static_cast<std::uint32_t>(pixels.height), geometry->scale, present));
             lease->release();
@@ -247,6 +316,7 @@ class Loop {
             if (const auto now = Clock::now(); next < now) next = now;
             std::this_thread::sleep_until(next);
         }
+        backend.releaseWindow();
     }
 
     gfx::Surface surface;
@@ -349,11 +419,12 @@ void installCommands(App& app, Backend& backend, Page& page, Shared& shared, con
     };
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)
 /// Plays a scenario and records the window, page included, as the renderer of GTK composes it (docs/CAPTURE.md). The gestures
 /// enter where those of the window do; a ring on the page shows where the finger is.
 class Scenario {
    public:
-    Scenario(gtk::Window& w, Backend& b, std::string directory) : window(w), backend(b), output(std::move(directory)) { std::filesystem::create_directories(output); }
+    Scenario(desktop::Window& w, Backend& b, std::string directory) : window(w), backend(b), output(std::move(directory)) { std::filesystem::create_directories(output); }
 
     int play(const std::string& path) {
         std::ifstream file(path);
@@ -490,7 +561,7 @@ class Scenario {
         return static_cast<bool>(file);
     }
 
-    gtk::Window& window;
+    desktop::Window& window;
     Backend& backend;
     std::string output, recording;
     double rate{30};
@@ -498,19 +569,29 @@ class Scenario {
     Clock::time_point started;
     bool failed{false};
 };
+#endif
 }  // namespace
 
 int run(const Options& options) {
-    gtk::Options windowOptions;
+    desktop::Options windowOptions;
     windowOptions.title = "ScanForge";
-    windowOptions.layout = gtk::Layout::overlay;
+    windowOptions.layout = desktop::Layout::overlay;
     if (std::sscanf(options.size.c_str(), "%dx%d", &windowOptions.width, &windowOptions.height) != 2 || windowOptions.width < 320 || windowOptions.height < 240) {
         std::cerr << "--size expects a width and a height, as 1600x1000\n";
         return 2;
     }
-    std::shared_ptr<gtk::Window> window;
+#if defined(__APPLE__)
+    // WebKit has no public API for a page that lets the scene show through: this key is the one WebFront leaves to the application
+    // (its docs/NATIVE_RENDERING_MACOS_OVERLAY.md). The overlay is measured afterwards: a system that ignores it is told, not trusted.
+    windowOptions.configureView = [](void* view) {
+        namespace cocoa = webfront::frontend::detail::cocoawindow;
+        cocoa::msg<void>(static_cast<id>(view), "setValue:forKey:", cocoa::msg(cocoa::classNamed("NSNumber"), "numberWithBool:", static_cast<BOOL>(false)),
+                         cocoa::string("drawsBackground"));
+    };
+#endif
+    std::shared_ptr<desktop::Window> window;
     try {
-        window = gtk::Window::create(windowOptions);
+        window = desktop::Window::create(windowOptions);
     } catch (const std::exception& error) {
         std::cerr << "The viewer cannot open a window: " << error.what() << '\n';
         return 77;
@@ -522,15 +603,20 @@ int run(const Options& options) {
         std::cerr << "The viewer cannot start: " << why << ".\n";
         return 77;
     }
-    const Toolkit toolkit;
+    Toolkit toolkit;
     toolkit.prepare();
     window->holdSurface(true);
     toolkit.opacity(0.004);  // the proof of the overlay draws test colours nobody has to see; at 0, GTK would not draw at all
     window->show();
+    std::optional<PixelFormat> format;
+#if !defined(_WIN32) && !defined(__APPLE__)
     for (const auto limit = Clock::now() + 10s; Clock::now() < limit && (window->pictureSize().first <= 0 || window->environment().renderer.empty());)
         pumpFor(*window, 10ms);
-    const auto format = validate(*window, *backend, why);
+    format = validate(*window, *backend, why);
     if (!format) std::cerr << "The images of the card are copied by the processor: " << why << '\n';
+#else
+    pumpFor(*window, 500ms);  // the system finishes showing the window before anything is measured in it
+#endif
     if (const auto proof = window->qualifyOverlay(); !proof) {
         std::cerr << "This display cannot draw the interface over the scene: " << proof.error() << '\n';
         return 77;
@@ -545,7 +631,7 @@ int run(const Options& options) {
     App app{webfront::WebFrontConfig{.port = "0"}};
     gfx::RegionChannel<App> regions{router, [&shared] { return shared.get(); }};
     regions.install(app);
-    installCommands(app, *backend, page, shared, [&toolkit](bool on) { toolkit.fullscreen(on); });
+    installCommands(app, *backend, page, shared, [&toolkit, &window](bool on) { toolkit.fullscreen(*window, on); });
     app.start();
     const auto port = ServerOnly::port();
     if (port.empty()) {
@@ -553,9 +639,13 @@ int run(const Options& options) {
         return 1;
     }
 
-    const auto presentation = format ? gfx::Presentation::imageImport : gfx::Presentation::cpuImageCopy;
     gfx::AttachOptions attach;
+#if defined(_WIN32) || defined(__APPLE__)
+    attach.capabilities = {.preferred = {gfx::Composition::overlay, gfx::Presentation::nativeTarget, gfx::InputRouting::regions}, .fallbacks = {}};
+#else
+    const auto presentation = format ? gfx::Presentation::imageImport : gfx::Presentation::cpuImageCopy;
     attach.capabilities = {.preferred = {gfx::Composition::overlay, presentation, gfx::InputRouting::regions}, .fallbacks = {{gfx::Composition::overlay, gfx::Presentation::cpuImageCopy, gfx::InputRouting::regions}}};
+#endif
     attach.url = "http://127.0.0.1:" + port + "/index.html";
     attach.proofs = app.viewProofs();
     auto attaching = gfx::attachDesktop(window->interfaceLoop().executor(), window, std::move(attach));
@@ -582,8 +672,12 @@ int run(const Options& options) {
             toolkit.opacity(step / 24.0);
             pumpFor(*window, 12ms);
         }
+#if !defined(_WIN32) && !defined(__APPLE__)
         if (!options.script.empty()) status = Scenario{*window, *backend, options.recordDirectory.empty() ? "." : options.recordDirectory}.play(options.script);
         else
+#else
+        if (!options.script.empty()) std::cerr << "Scenarios are recorded on Linux only.\n";
+#endif
             while (!window->closed()) pumpFor(*window, 20ms);
         window->routeInputs({});
         window->close();

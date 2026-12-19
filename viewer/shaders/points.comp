@@ -4,7 +4,6 @@
 // resolve averages. That average is what keeps hundreds of points in a pixel from sparkling.
 #extension GL_GOOGLE_include_directive : require
 #include "frame.glsl"
-#extension GL_EXT_shader_atomic_int64 : require
 layout(constant_id = 0) const bool COLOUR = false;
 layout(local_size_x = 128) in;
 layout(push_constant, scalar) uniform Push { Frame frame; uint firstBatch; } push;
@@ -132,8 +131,11 @@ void main() {
                 } else if (depth <= uintBitsToFloat(f.depths.at[pixel]) * 1.004 + spacing * 0.6) {
                     const uvec3 c = uvec3(min(colour * weight * 1024.0, vec3(16000.0)));
                     const uint w = uint(weight * 1024.0);
-                    atomicAdd(f.sums.at[pixel * 2u], uint64_t(c.r) | (uint64_t(c.g) << 32));
-                    atomicAdd(f.sums.at[pixel * 2u + 1u], uint64_t(c.b) | (uint64_t(w) << 32));
+                    // 32-bit additions: Apple GPUs have no 64-bit ones.
+                    atomicAdd(f.sums.at[pixel * 4u], c.r);
+                    atomicAdd(f.sums.at[pixel * 4u + 1u], c.g);
+                    atomicAdd(f.sums.at[pixel * 4u + 2u], c.b);
+                    atomicAdd(f.sums.at[pixel * 4u + 3u], w);
                 }
             }
     }

@@ -40,7 +40,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Gl
 layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Lines { Line at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Words { uint at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Depths { uint at[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Sums { uint64_t at[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Sums { uint at[]; };  // four for each pixel: red, green, blue, weight
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Pixels { uint at[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Readback { uint at[]; };
 

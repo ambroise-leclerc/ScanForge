@@ -22,7 +22,15 @@ project(
     LANGUAGES CXX
 )
 
-if(NOT 23 IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
+# CMake 4.5 no longer lists the dialects that have `import std;`: it records where the standard library describes its modules.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    if(CMAKE_GENERATOR MATCHES "Ninja" AND EXISTS "${CMAKE_CXX_STDLIB_MODULES_JSON}")
+        set(SCANFORGE_HAS_IMPORT_STD TRUE)
+    endif()
+elseif(23 IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
+    set(SCANFORGE_HAS_IMPORT_STD TRUE)
+endif()
+if(NOT SCANFORGE_HAS_IMPORT_STD)
     message(FATAL_ERROR
         "ScanForge is written with C++ modules and `import std;`, which this configuration does not provide "
         "(compiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}, CMake ${CMAKE_VERSION}, generator ${CMAKE_GENERATOR}). "

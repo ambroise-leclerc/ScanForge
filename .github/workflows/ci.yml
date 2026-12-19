@@ -59,9 +59,8 @@ jobs:
           path: build/results.xml
 
   windows:
-    name: Windows, MSVC (library and command line)
+    name: Windows, MSVC
     runs-on: windows-latest
-    # The viewer is for Linux only.
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
@@ -71,7 +70,27 @@ jobs:
         with:
           cmake-version: "4.2.3"
       - uses: seanmiddleditch/gha-setup-ninja@v4
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o vulkan-sdk.exe https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe
+          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install'
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
       - uses: ambroise-leclerc/cppmcache@v0.7.0
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
+
+  macos:
+    name: macOS, Clang of Homebrew
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools
+        run: brew install llvm ninja vulkan-headers vulkan-loader molten-vk shaderc
+      - uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "4.2.3"
+      - run: cmake --preset macos
+      - run: cmake --build --preset macos
+      - run: ctest --preset macos

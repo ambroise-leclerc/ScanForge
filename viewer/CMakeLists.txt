@@ -1,17 +1,29 @@
 # The viewer: a Vulkan engine written in modules, under an interface made with WebFront.
 set(SCANFORGE_VIEWER_READY OFF PARENT_SCOPE)
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(STATUS "Viewer: the window is implemented on Linux only (GTK 4 and WebKitGTK 6); building the command line without it")
-    return()
+# The Vulkan SDK sets VULKAN_SDK; Homebrew and the distributions install in the usual places.
+find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+find_path(VULKAN_HEADERS vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include" /opt/homebrew/include)
+if(APPLE)
+    # The Cocoa adapter of WebFront is written with blocks, which GCC does not compile.
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(STATUS "Viewer: not built. On macOS it needs the Clang of LLVM (brew install llvm), not ${CMAKE_CXX_COMPILER_ID}")
+        return()
+    endif()
+    set(PLATFORM_OPTION "WEBFRONT_EMBED_WKWEBVIEW ON")
+    set(MISSING "brew install vulkan-headers vulkan-loader molten-vk shaderc")
+elseif(WIN32)
+    set(PLATFORM_OPTION "WEBFRONT_EMBED_WEBVIEW2 ON")
+    set(MISSING "install the Vulkan SDK")
+else()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(WEBKITGTK QUIET webkitgtk-6.0)
+    endif()
+    set(PLATFORM_OPTION "WEBFRONT_EMBED_WEBKITGTK ON")
+    set(MISSING "apt install libwebkitgtk-6.0-dev libvulkan-dev glslc")
 endif()
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-    pkg_check_modules(WEBKITGTK QUIET webkitgtk-6.0)
-endif()
-find_program(GLSLC glslc)
-find_path(VULKAN_HEADERS vulkan/vulkan.h)
-if(NOT WEBKITGTK_FOUND OR NOT GLSLC OR NOT VULKAN_HEADERS)
-    message(STATUS "Viewer: not built. On Ubuntu or Debian: apt install libwebkitgtk-6.0-dev libvulkan-dev glslc")
+if((NOT APPLE AND NOT WIN32 AND NOT WEBKITGTK_FOUND) OR NOT GLSLC OR NOT VULKAN_HEADERS)
+    message(STATUS "Viewer: not built. To build it: ${MISSING}")
     return()
 endif()
 
@@ -22,23 +34,23 @@ CPMAddPackage(
     NAME WebFront
     GITHUB_REPOSITORY BareNative/WebFront
     GIT_TAG ${SCANFORGE_WEBFRONT_TAG}
-    OPTIONS "WEBFRONT_EMBED_WEBKITGTK ON" "WEBFRONT_BUILD_EXAMPLES OFF")
+    OPTIONS "${PLATFORM_OPTION}" "WEBFRONT_BUILD_EXAMPLES OFF")
 CPMAddPackage(NAME stb GITHUB_REPOSITORY nothings/stb GIT_TAG 31c1ad37456438565541f4919958214b6e762fb4 DOWNLOAD_ONLY YES)
 
-# The shaders, compiled to SPIR-V and put in the program with #embed.
+# The shaders, compiled to SPIR-V and put in the program as arrays.
 set(SHADERS points resolve accumulate blur compose)
 set(SHADER_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SHADER_DIRECTORY})
-set(SHADER_HEADER "#pragma once\n#pragma GCC system_header\nnamespace scanforge::viewer::shaders {\n")
+set(SHADER_HEADER "#pragma once\n#include <cstdint>\nnamespace scanforge::viewer::shaders {\n")
 set(SPIRV "")
 foreach(shader IN LISTS SHADERS)
     add_custom_command(
         OUTPUT ${SHADER_DIRECTORY}/${shader}.spv
-        COMMAND ${GLSLC} --target-env=vulkan1.3 -O -o ${SHADER_DIRECTORY}/${shader}.spv ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.comp
+        COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${SHADER_DIRECTORY}/${shader}.spv ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.comp
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.comp ${CMAKE_CURRENT_SOURCE_DIR}/shaders/frame.glsl
         COMMENT "Compiling ${shader}.comp" VERBATIM)
     list(APPEND SPIRV ${SHADER_DIRECTORY}/${shader}.spv)
-    string(APPEND SHADER_HEADER "alignas(4) inline constexpr unsigned char ${shader}[] = {\n#embed \"${SHADER_DIRECTORY}/${shader}.spv\"\n};\n")
+    string(APPEND SHADER_HEADER "inline constexpr std::uint32_t ${shader}[] = {\n#include \"${SHADER_DIRECTORY}/${shader}.spv\"\n};\n")
 endforeach()
 file(CONFIGURE OUTPUT ${SHADER_DIRECTORY}/Shaders.hpp CONTENT "${SHADER_HEADER}}\n" @ONLY)
 add_custom_target(scanforge_shaders DEPENDS ${SPIRV})
@@ -56,7 +68,7 @@ target_sources(scanforge_engine
     PRIVATE src/Scene.cpp src/Ortho.cpp src/Engine.cpp src/Catalogue.cpp src/Backend.cpp src/Create.cpp src/Images.cpp)
 set_target_properties(scanforge_engine PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
 set_source_files_properties(src/Images.cpp PROPERTIES CXX_SCAN_FOR_MODULES OFF COMPILE_OPTIONS "-w")
-# GCC names an embedded file among the dependencies only once it exists.
+# The included words are among the dependencies only once they exist.
 set_source_files_properties(src/Engine.cpp PROPERTIES OBJECT_DEPENDS "${SPIRV}")
 add_dependencies(scanforge_engine scanforge_shaders)
 target_include_directories(scanforge_engine PUBLIC src PRIVATE ${SHADER_DIRECTORY})
@@ -69,6 +81,9 @@ add_library(scanforge_viewer STATIC src/Host.cpp)
 set_target_properties(scanforge_viewer PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(scanforge_viewer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(scanforge_viewer PUBLIC SCANFORGE_VIEWER)
+if(APPLE)
+    target_compile_options(scanforge_viewer PRIVATE -fblocks)
+endif()
 webfront_embed_directory(scanforge_viewer ${CMAKE_CURRENT_SOURCE_DIR}/assets CLASS ViewerAssets NAMESPACE scanforge::viewer)
 target_link_libraries(scanforge_viewer PRIVATE WebFront::WebFront scanforge_engine ${CMAKE_DL_LIBS})
 set(SCANFORGE_VIEWER_READY ON PARENT_SCOPE)

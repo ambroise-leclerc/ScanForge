@@ -89,7 +89,8 @@ scanforge cloud.pcd -o copy.pcd --variant compressed
 
 ## Build
 
-Linux, with GCC 16.1, CMake 4.0 or later and Ninja. For the viewer: GTK 4, WebKitGTK 6 and a Vulkan 1.3 driver with 64-bit atomics.
+On Linux, with GCC 16.1, CMake 4.0 or later and Ninja. For the viewer: GTK 4, WebKitGTK 6 and a Vulkan 1.3 driver. See [Limits](#limits) for macOS
+and Windows.
 
 ```bash
 sudo apt install ninja-build pkg-config libwebkitgtk-6.0-dev libvulkan-dev glslc
@@ -186,8 +187,11 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
 
 ## Limits
 
-- The window exists on Linux only, and was tried with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. Windows has the
-  library and the command line, tested in CI with MSVC, for local files only: URLs need libcurl, which is loaded on Linux and macOS.
+- The window was tried on Linux with one card (AMD Radeon AI PRO R9700) and the software driver lavapipe. On macOS (Apple M2, MoltenVK) it
+  opens and draws, but what it shows was not checked by eye. On Windows it was not tried. Scenarios (`--script`) are recorded on Linux only.
+- macOS: `brew install llvm ninja vulkan-headers vulkan-loader molten-vk shaderc`, then `cmake --preset macos && cmake --build --preset macos`.
+  GCC builds the command line only. The page shows through thanks to a setting of WebKit that Apple does not document (`drawsBackground`).
+- Windows: the viewer needs the Vulkan SDK. URLs need libcurl, which is loaded on Linux and macOS only: Windows reads local files.
 - WebFront 1.6.0 is pinned to the head of its release branch until it is tagged.
 - Touch, pen and touchpad gestures are handled but were not tried on a device.
 - The interface needs a display that passes WebFront's check of the overlay; otherwise the program says why and stops.

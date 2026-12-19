@@ -1,8 +1,19 @@
 module;
 #define VK_NO_PROTOTYPES
-#include <vulkan/vulkan.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define VK_USE_PLATFORM_WIN32_KHR
+#include <windows.h>
+#elif defined(__APPLE__)
+#define VK_USE_PLATFORM_METAL_EXT
 #include <dlfcn.h>
 #include <unistd.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+#include <vulkan/vulkan.h>
 #include "Backend.hpp"
 #include "Shaders.hpp"
 module scanforge.viewer;
@@ -18,6 +29,10 @@ namespace scanforge::viewer {
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties2) X(vkGetPhysicalDeviceImageFormatProperties2) X(vkEnumerateDeviceExtensionProperties) \
     X(vkCreateDevice) X(vkGetDeviceProcAddr)
+/// What presents into a window of the system (macOS, Windows); absent where the window is lent as an image sink.
+#define SF_SURFACE_FUNCTIONS(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)
+#define SF_SWAPCHAIN_FUNCTIONS(X) \
+    X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
 #define SF_DEVICE_FUNCTIONS(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) \
     X(vkResetCommandBuffer) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkCmdPipelineBarrier) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) \
@@ -87,7 +102,14 @@ struct Engine::Impl {
 #define X(name) PFN_##name name{nullptr};
     SF_INSTANCE_FUNCTIONS(X)
     SF_DEVICE_FUNCTIONS(X)
+    SF_SURFACE_FUNCTIONS(X)
+    SF_SWAPCHAIN_FUNCTIONS(X)
 #undef X
+#if defined(_WIN32)
+    PFN_vkCreateWin32SurfaceKHR createSurface{nullptr};
+#elif defined(__APPLE__)
+    PFN_vkCreateMetalSurfaceEXT createSurface{nullptr};
+#endif
     PFN_vkGetMemoryFdKHR vkGetMemoryFdKHR{nullptr};
 
     struct Buffer {
@@ -108,7 +130,9 @@ struct Engine::Impl {
     struct Held {
         explicit Held(int d) : fd(d) {}
         ~Held() {
+#if !defined(_WIN32)
             if (fd >= 0) ::close(fd);
+#endif
         }
         Held(const Held&) = delete;
         Held& operator=(const Held&) = delete;
@@ -175,6 +199,112 @@ struct Engine::Impl {
 
     std::optional<PixelFormat> format;
     std::vector<Exported> images;
+
+    /// The swapchain of a window of the system, made again when the window or its size changes.
+    struct Window {
+        void* native{nullptr};
+        VkSurfaceKHR surface{nullptr};
+        VkSwapchainKHR chain{nullptr};
+        std::vector<VkImage> images;
+        VkExtent2D extent{};
+        VkFence acquired{nullptr};
+    } window;
+
+    void dropChain() {
+        if (window.chain) vkDestroySwapchainKHR(device, window.chain, nullptr);
+        window.chain = nullptr;
+        window.images.clear();
+    }
+    void dropWindow() {
+        if (!window.surface) return;
+        vkDeviceWaitIdle(device);
+        dropChain();
+        vkDestroySurfaceKHR(instance, window.surface, nullptr);
+        window.surface = nullptr;
+        window.native = nullptr;
+    }
+    std::expected<void, std::string> prepareWindow(void* native, std::uint32_t w, std::uint32_t h) {
+#if defined(_WIN32) || defined(__APPLE__)
+        if (native != window.native) {
+            dropWindow();
+#if defined(_WIN32)
+            auto info = make<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
+            info.hinstance = GetModuleHandleW(nullptr);
+            info.hwnd = static_cast<HWND>(native);
+#else
+            auto info = make<VkMetalSurfaceCreateInfoEXT>(VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT);
+            info.pLayer = static_cast<const CAMetalLayer*>(native);
+#endif
+            if (!createSurface || createSurface(instance, &info, nullptr, &window.surface) != VK_SUCCESS)
+                return std::unexpected(std::string("the window gives no Vulkan surface"));
+            window.native = native;
+            VkBool32 supported = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(physical, family, window.surface, &supported);
+            if (!supported) return std::unexpected(std::string("the card cannot present into this window"));
+        }
+        VkSurfaceCapabilitiesKHR can{};
+        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, window.surface, &can) != VK_SUCCESS)
+            return std::unexpected(std::string("the window says nothing of its surface"));
+        VkExtent2D extent = can.currentExtent;
+        if (extent.width == UINT32_MAX)
+            extent = {std::clamp(w, can.minImageExtent.width, can.maxImageExtent.width), std::clamp(h, can.minImageExtent.height, can.maxImageExtent.height)};
+        if (window.chain && extent.width == window.extent.width && extent.height == window.extent.height) return {};
+        vkDeviceWaitIdle(device);
+        dropChain();
+        if (extent.width == 0 || extent.height == 0) return {};
+        auto info = make<VkSwapchainCreateInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
+        info.surface = window.surface;
+        info.minImageCount = can.maxImageCount ? std::min(can.minImageCount + 1, can.maxImageCount) : can.minImageCount + 1;
+        info.imageFormat = VK_FORMAT_B8G8R8A8_UNORM;  // the order of the bytes of `pixels`
+        info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        info.imageExtent = extent;
+        info.imageArrayLayers = 1;
+        info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        info.preTransform = can.currentTransform;
+        info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+        info.clipped = VK_TRUE;
+        if (vkCreateSwapchainKHR(device, &info, nullptr, &window.chain) != VK_SUCCESS)
+            return std::unexpected(std::string("the window refused a swapchain"));
+        window.extent = extent;
+        std::uint32_t count = 0;
+        vkGetSwapchainImagesKHR(device, window.chain, &count, nullptr);
+        window.images.resize(count);
+        vkGetSwapchainImagesKHR(device, window.chain, &count, window.images.data());
+        return {};
+#else
+        static_cast<void>(native), static_cast<void>(w), static_cast<void>(h);
+        return std::unexpected(std::string("this system lends its windows as images"));
+#endif
+    }
+    /// Copies `pixels` to the next image of the swapchain and shows it. A swapchain out of date is dropped: the next frame makes another.
+    std::expected<void, std::string> showInWindow() {
+        if (!window.chain) return {};
+        std::uint32_t index = 0;
+        vkResetFences(device, 1, &window.acquired);
+        const auto got = vkAcquireNextImageKHR(device, window.chain, 1'000'000'000ULL, nullptr, window.acquired, &index);
+        if (got != VK_SUCCESS && got != VK_SUBOPTIMAL_KHR) {
+            dropChain();
+            return {};
+        }
+        vkWaitForFences(device, 1, &window.acquired, VK_TRUE, 1'000'000'000ULL);
+        begin();
+        const auto image = window.images[index];
+        transition(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkBufferImageCopy region{};
+        region.bufferRowLength = width;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {std::min(width, window.extent.width), std::min(height, window.extent.height), 1};
+        vkCmdCopyBufferToImage(commands, pixels.handle, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        transition(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
+        if (!submitAndWait()) return std::unexpected(std::string("the card did not finish a frame: the device is lost"));
+        auto info = make<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
+        info.swapchainCount = 1;
+        info.pSwapchains = &window.chain;
+        info.pImageIndices = &index;
+        if (vkQueuePresentKHR(queue, &info) != VK_SUCCESS) dropChain();
+        return {};
+    }
 
     ~Impl() { destroy(); }
 
@@ -270,10 +400,10 @@ struct Engine::Impl {
         if (e.memory) vkFreeMemory(device, e.memory, nullptr);
         e = {};
     }
-    VkPipeline makePipeline(std::span<const unsigned char> code, std::uint32_t constant) {
+    VkPipeline makePipeline(std::span<const std::uint32_t> code, std::uint32_t constant) {
         auto moduleInfo = make<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
-        moduleInfo.codeSize = code.size();
-        moduleInfo.pCode = reinterpret_cast<const std::uint32_t*>(code.data());
+        moduleInfo.codeSize = code.size_bytes();
+        moduleInfo.pCode = code.data();
         VkShaderModule shader = nullptr;
         if (vkCreateShaderModule(device, &moduleInfo, nullptr, &shader) != VK_SUCCESS) return nullptr;
         const VkSpecializationMapEntry entry{0, 0, 4};
@@ -292,9 +422,22 @@ struct Engine::Impl {
     }
 
     std::string start() {
+#if defined(_WIN32)
+        library = LoadLibraryA("vulkan-1.dll");
+        if (!library) return "the Vulkan loader (vulkan-1.dll) is not installed";
+        const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(static_cast<HMODULE>(library), "vkGetInstanceProcAddr"));
+#else
+#if defined(__APPLE__)
+        // Homebrew and the Vulkan SDK put the loader outside of the paths that `dlopen` searches.
+        for (const char* path : {"libvulkan.1.dylib", "/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib"})
+            if ((library = dlopen(path, RTLD_NOW | RTLD_LOCAL))) break;
+        if (!library) return "the Vulkan loader is not installed (brew install vulkan-loader molten-vk)";
+#else
         library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
         if (!library) return "the Vulkan loader (libvulkan.so.1) is not installed";
+#endif
         const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(library, "vkGetInstanceProcAddr"));
+#endif
         const auto create = getProc ? reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance")) : nullptr;
         if (!create) return "the Vulkan loader cannot create an instance";
         auto application = make<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
@@ -302,10 +445,28 @@ struct Engine::Impl {
         application.apiVersion = VK_API_VERSION_1_3;
         auto instanceInfo = make<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
         instanceInfo.pApplicationInfo = &application;
+#if defined(_WIN32)
+        const std::array instanceExtensions{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+#elif defined(__APPLE__)
+        const std::array instanceExtensions{VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_METAL_SURFACE_EXTENSION_NAME, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME};
+        instanceInfo.flags = VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;  // MoltenVK is a portability driver
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
+        instanceInfo.enabledExtensionCount = static_cast<std::uint32_t>(instanceExtensions.size());
+        instanceInfo.ppEnabledExtensionNames = instanceExtensions.data();
+#endif
         if (create(&instanceInfo, nullptr, &instance) != VK_SUCCESS) return "there is no Vulkan 1.3 driver";
 #define X(function) function = reinterpret_cast<PFN_##function>(getProc(instance, #function));
         SF_INSTANCE_FUNCTIONS(X)
+#if defined(_WIN32) || defined(__APPLE__)
+        SF_SURFACE_FUNCTIONS(X)
+#endif
 #undef X
+#if defined(_WIN32)
+        createSurface = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(getProc(instance, "vkCreateWin32SurfaceKHR"));
+#elif defined(__APPLE__)
+        createSurface = reinterpret_cast<PFN_vkCreateMetalSurfaceEXT>(getProc(instance, "vkCreateMetalSurfaceEXT"));
+#endif
         std::uint32_t count = 0;
         vkEnumeratePhysicalDevices(instance, &count, nullptr);
         std::vector<VkPhysicalDevice> devices(count);
@@ -322,8 +483,8 @@ struct Engine::Impl {
             auto features = make<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
             features.pNext = &features12;
             vkGetPhysicalDeviceFeatures2(candidate, &features);
-            if (!features12.shaderBufferInt64Atomics || !features12.bufferDeviceAddress || !features12.scalarBlockLayout || !features.features.shaderInt64) {
-                lacking = std::format("{} lacks 64-bit atomics or buffer addresses, which the rasteriser of points needs", properties.deviceName);
+            if (!features12.bufferDeviceAddress || !features12.scalarBlockLayout || !features.features.shaderInt64) {
+                lacking = std::format("{} lacks 64-bit integers or buffer addresses, which the rasteriser of points needs", properties.deviceName);
                 continue;
             }
             std::uint32_t families = 0;
@@ -351,13 +512,18 @@ struct Engine::Impl {
         if (exports) extensions = {"VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier"};
         foreign = exports && has("VK_EXT_queue_family_foreign");
         if (foreign) extensions.push_back("VK_EXT_queue_family_foreign");
+#if defined(_WIN32) || defined(__APPLE__)
+        if (!has("VK_KHR_swapchain")) return "the card cannot present into a window";
+        extensions.push_back("VK_KHR_swapchain");
+        if (has("VK_KHR_portability_subset")) extensions.push_back("VK_KHR_portability_subset");
+#endif
         const float priority = 1;
         auto queueInfo = make<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
         queueInfo.queueFamilyIndex = family;
         queueInfo.queueCount = 1;
         queueInfo.pQueuePriorities = &priority;
         auto features12 = make<VkPhysicalDeviceVulkan12Features>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
-        features12.shaderBufferInt64Atomics = features12.bufferDeviceAddress = features12.scalarBlockLayout = VK_TRUE;
+        features12.bufferDeviceAddress = features12.scalarBlockLayout = VK_TRUE;
         auto features = make<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
         features.pNext = &features12;
         features.features.shaderInt64 = VK_TRUE;
@@ -370,6 +536,9 @@ struct Engine::Impl {
         if (vkCreateDevice(physical, &deviceInfo, nullptr, &device) != VK_SUCCESS) return "the Vulkan device could not be created";
 #define X(function) function = reinterpret_cast<PFN_##function>(vkGetDeviceProcAddr(device, #function));
         SF_DEVICE_FUNCTIONS(X)
+#if defined(_WIN32) || defined(__APPLE__)
+        SF_SWAPCHAIN_FUNCTIONS(X)
+#endif
 #undef X
         if (exports) vkGetMemoryFdKHR = reinterpret_cast<PFN_vkGetMemoryFdKHR>(vkGetDeviceProcAddr(device, "vkGetMemoryFdKHR"));
         vkGetDeviceQueue(device, family, 0, &queue);
@@ -384,6 +553,7 @@ struct Engine::Impl {
         vkAllocateCommandBuffers(device, &commandInfo, &commands);
         const auto fenceInfo = make<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
         vkCreateFence(device, &fenceInfo, nullptr, &fence);
+        vkCreateFence(device, &fenceInfo, nullptr, &window.acquired);
         auto queryInfo = make<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
         queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
         queryInfo.queryCount = 4;
@@ -440,6 +610,8 @@ struct Engine::Impl {
     void destroy() {
         if (device) {
             vkDeviceWaitIdle(device);
+            dropWindow();
+            if (window.acquired) vkDestroyFence(device, window.acquired, nullptr);
             dropSizes();
             for (auto& image : images)
                 destroyExported(image);
@@ -499,7 +671,8 @@ struct Engine::Impl {
         if (w == width && h == height) return {};
         dropSizes();
         // Read by the processor when the window cannot take the image of the card.
-        pixels = makeBuffer(static_cast<VkDeviceSize>(w) * h * 4, !format, !format);
+        const bool read = !format && !window.surface;
+        pixels = makeBuffer(static_cast<VkDeviceSize>(w) * h * 4, read, read);
         if (!pixels.handle) return std::unexpected(std::format("the card has no memory for an image of {} x {}", w, h));
         width = w;
         height = h;
@@ -709,6 +882,7 @@ std::uint64_t Engine::memoryUsed() const {
 }
 EngineTimes Engine::times() const { return impl->measured; }
 void Engine::presentAs(std::optional<PixelFormat> format) { impl->format = format; }
+void Engine::releaseWindow() { impl->dropWindow(); }
 
 std::vector<PixelFormat> Engine::exportableFormats(const std::vector<PixelFormat>& accepted) {
     std::vector<PixelFormat> out;
@@ -1002,7 +1176,9 @@ std::expected<void, std::string> Engine::render(const View& view, const Look& lo
             held->inUse = false;
             return shown;
         }
-    } else if (present.copied && v.pixels.mapped)
+    } else if (present.window)
+        return v.showInWindow();
+    else if (present.copied && v.pixels.mapped)
         return present.copied(w, h, v.pixels.mapped);
     return {};
 }

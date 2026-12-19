@@ -8,7 +8,7 @@ ScanForge reads, converts, streams and shows point clouds. It is written in C++2
 
 - **the library** (`src/`, module `scanforge`): LAS, LAZ, COPC, EPT, 3D Tiles, Potree 2, PCD, PLY, E57, text; an in-memory octree and its writers;
 - **the command line** (`app/`): information, statistics, conversion;
-- **the viewer** (`viewer/`, module `scanforge.viewer`, Linux only): a Vulkan compute engine under a WebFront 1.6 page, opened when no
+- **the viewer** (`viewer/`, module `scanforge.viewer`): a Vulkan compute engine under a WebFront 1.6 page, opened when no
   output nor question is given.
 
 ## Build and test
@@ -36,7 +36,7 @@ src/sources   :source (NodeSource, openSource) :octree; Copc, Ept, Tiles3D, Potr
 viewer/src    :camera :scene (streaming, levels of detail) :engine (Vulkan) :catalogue; Backend.cpp links them; Ortho.cpp colours from photographs
 viewer/src/Host.cpp   the window and the bridge: the ONLY unit that includes WebFront
 viewer/ui     the page, in TypeScript and React; viewer/generated/ScanForgeUI.hpp is written by `wf embed ScanForgeUI`
-viewer/shaders        compute shaders, embedded with #embed; frame.glsl and Engine.cpp describe the same structures
+viewer/shaders        compute shaders, included as SPIR-V words; frame.glsl and Engine.cpp describe the same structures
 ```
 
 Rules that are easy to break:

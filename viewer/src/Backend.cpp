@@ -45,6 +45,7 @@ class ViewerBackend final : public Backend {
     std::vector<PixelFormat> exportableFormats(const std::vector<PixelFormat>& accepted) override { return engine.exportableFormats(accepted); }
     std::expected<SharedImage, std::string> renderProbe(const PixelFormat& f, std::uint32_t& colour, std::function<void()>& released) override { return engine.renderProbe(f, colour, released); }
     void presentAs(std::optional<PixelFormat> f) override { engine.presentAs(f); }
+    void releaseWindow() override { engine.releaseWindow(); }
 
     // ------------------------------------------------------------------------------------------------- from any thread
 
