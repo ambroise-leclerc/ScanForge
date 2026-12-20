@@ -2,9 +2,14 @@
 
 # ScanForge
 
-**Billions of points, one window, pure C++.**
+**Open billions of LiDAR points. Stream them, look at them, convert them. In C++23.**
 
-A streaming point cloud converter for the formats that matter with a Vulkan viewer in C++23 with Modules.
+[![CI](https://github.com/ambroise-leclerc/ScanForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ambroise-leclerc/ScanForge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ambroise-leclerc/ScanForge)](https://github.com/ambroise-leclerc/ScanForge/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![C++23 modules](https://img.shields.io/badge/C%2B%2B-23%20modules-00599C)
+
+A point cloud **viewer**, **converter** and **library** for Linux, macOS and Windows: COPC, EPT, 3D Tiles, Potree, LAS/LAZ, E57, PLY, PCD.
 
 [Français](docs/README.fr.md) · [See it](#see-it) · [Build](#build) · [Formats](#formats) · [How it works](#how-it-works) · [Open data](#the-open-data-of-the-gallery)
 
@@ -19,6 +24,16 @@ scanforge                                  # the gallery
 scanforge city.copc.laz                    # a file, a directory or a URL
 scanforge survey.las -o survey.copc.laz    # a conversion: no window
 ```
+
+## Why ScanForge
+
+- **Nothing to download first.** A COPC, EPT, 3D Tiles or Potree URL opens as it is: the view decides what is worth reading.
+- **Open data built in.** The gallery opens places surveyed by IGN LiDAR HD and USGS 3DEP, one click each.
+- **A renderer written in compute shaders**, in Vulkan, that also runs on Metal through MoltenVK.
+- **One program for the whole job:** look, measure, slice, get statistics, convert.
+- **A library of C++23 modules:** `import scanforge;` and load your first cloud in a few lines.
+
+Version 1.0 is built from source: see [Build](#build). The viewer is best tried on Linux; see [Limits](#limits) for what was and was not tested.
 
 ## See it
 
@@ -151,7 +166,13 @@ int main() {
 }
 ```
 
-`find_package(ScanForge)` then `target_link_libraries(app PRIVATE ScanForge::scanforge)`, or CPM. A consumer also turns `import std;` on before its
+`find_package(ScanForge)` once installed, or with [CPM](https://github.com/cpm-cmake/CPM.cmake):
+
+```cmake
+CPMAddPackage(NAME ScanForge GITHUB_REPOSITORY ambroise-leclerc/ScanForge GIT_TAG v1.0.0
+    OPTIONS "SCANFORGE_BUILD_VIEWER OFF" "BUILD_TESTING OFF")
+target_link_libraries(app PRIVATE ScanForge::scanforge)
+``` A consumer also turns `import std;` on before its
 `project()`: [docs/MODULES.md](docs/MODULES.md#installs-and-packages) shows how.
 
 ## How it works
@@ -215,7 +236,6 @@ everyone: ScanForge asks them little at a time, so a French scene takes a minute
   for the App Store could not use. On Windows the
   viewer is built in CI with MSVC but was never launched, and scenarios (`--script`) are not played. Windows reads local files only:
   URLs need libcurl, which is loaded on Linux and macOS.
-- WebFront 1.6.0 is pinned to the head of its release branch until it is tagged.
 - Touch, pen and touchpad gestures are handled but were not tried on a device.
 - The interface needs a display that passes WebFront's check of the overlay; otherwise the program says why and stops.
 
@@ -230,3 +250,12 @@ ctest --test-dir build --output-on-failure
 The page is in [`viewer/ui`](viewer/ui), in TypeScript. `wf check` verifies it and `wf embed ScanForgeUI` writes the header that is compiled in; `wf`
 comes with [WebFront's developer environment](https://github.com/BareNative/WebFront/blob/develop/docs/DEVELOPING_WITH_AGENTS.md).
 [docs/CAPTURE.md](docs/CAPTURE.md) says how the pictures of this page are made.
+
+## Contributing
+
+Bug reports, clouds that do not open, and pull requests are welcome: [open an issue](https://github.com/ambroise-leclerc/ScanForge/issues).
+[CONTRIBUTING.md](CONTRIBUTING.md) gives the conventions.
+
+## License
+
+[MIT](LICENSE). The work of others that ScanForge carries or builds with keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

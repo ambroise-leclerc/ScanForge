@@ -2,7 +2,7 @@
 
 **Keep the modules.** ScanForge is written with named modules and `import std;`, and does not go back to headers nor offer both.
 
-The question was opened (issue #8) when the library was header-only. Version 2.0.0 moved it to modules before this record was written: this
+The question was opened (issue #8) when the library was header-only. The library had moved to modules (pull request #11) before this record was written: this
 says what was adopted, what it costs, what was measured and what is left.
 
 ## Where the modules are

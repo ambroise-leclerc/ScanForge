@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 project(
     ScanForge
-    VERSION 2.0.0
+    VERSION 1.0.0
     DESCRIPTION "Point clouds in modern C++: formats, streaming and a Vulkan viewer with a WebFront interface"
     LANGUAGES CXX
 )

@@ -2,9 +2,14 @@
 
 # ScanForge
 
-**Des milliards de points, une fenêtre, du pur C++.**
+**Ouvrez des milliards de points LiDAR. Parcourez-les en flux, regardez-les, convertissez-les. En C++23.**
 
-Un convertisseur de nuages de points pour les formats qui comptent avec une visionneuse Vulkan.
+[![CI](https://github.com/ambroise-leclerc/ScanForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ambroise-leclerc/ScanForge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ambroise-leclerc/ScanForge)](https://github.com/ambroise-leclerc/ScanForge/releases/latest)
+[![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](../LICENSE)
+![Modules C++23](https://img.shields.io/badge/C%2B%2B-23%20modules-00599C)
+
+Une **visionneuse**, un **convertisseur** et une **bibliothèque** de nuages de points pour Linux, macOS et Windows : COPC, EPT, 3D Tiles, Potree, LAS/LAZ, E57, PLY, PCD.
 
 [English](../README.md) · [En images](#en-images) · [Compiler](#compiler) · [Formats](#formats) · [Comment ça marche](#comment-ça-marche) · [Données ouvertes](#les-données-ouvertes-de-la-galerie)
 
@@ -19,6 +24,17 @@ scanforge                                  # la galerie
 scanforge ville.copc.laz                   # un fichier, un répertoire ou une URL
 scanforge releve.las -o releve.copc.laz    # une conversion : pas de fenêtre
 ```
+
+## Pourquoi ScanForge
+
+- **Rien à télécharger d'abord.** Une URL COPC, EPT, 3D Tiles ou Potree s'ouvre telle quelle : la vue décide de ce qui vaut d'être lu.
+- **Des données ouvertes à portée de clic.** La galerie ouvre des lieux relevés par le LiDAR HD de l'IGN et le programme 3DEP de l'USGS.
+- **Un moteur de rendu en shaders de calcul**, en Vulkan, qui tourne aussi sur Metal avec MoltenVK.
+- **Un seul programme pour tout le travail :** regarder, mesurer, couper, obtenir des statistiques, convertir.
+- **Une bibliothèque de modules C++23 :** `import scanforge;` et le premier nuage se charge en quelques lignes.
+
+La version 1.0 se compile depuis les sources : voir [Compiler](#compiler). La visionneuse s'essaie au mieux sous Linux ; les [limites](#limites) disent ce
+qui a été essayé ou non.
 
 ## En images
 
@@ -169,6 +185,14 @@ monde : ScanForge leur demande peu à la fois, et une scène française met une 
   (`drawsBackground`), qu'une application de l'App Store ne pourrait pas employer. Sous Windows, la visionneuse est compilée en CI avec MSVC mais n'a
   jamais été lancée, et les scénarios (`--script`) ne sont pas joués. Windows ne lit que les fichiers locaux : les URL demandent libcurl, chargée sous
   Linux et macOS.
-- WebFront 1.6.0 est figé sur la tête de sa branche de publication tant que son étiquette n'existe pas.
 - Les gestes tactiles, du stylet et du pavé sont gérés mais n'ont pas été essayés sur un appareil.
 - L'interface demande un affichage qui passe la vérification de superposition de WebFront ; sinon le programme dit pourquoi et s'arrête.
+
+## Contribuer
+
+Les signalements de défauts, les nuages qui ne s'ouvrent pas et les pull requests sont bienvenus : [ouvrez une issue](https://github.com/ambroise-leclerc/ScanForge/issues).
+Les conventions sont dans [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Licence
+
+[MIT](../LICENSE). Le travail d'autrui que ScanForge embarque ou emploie garde sa propre licence : [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
