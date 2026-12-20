@@ -32,9 +32,9 @@ else()
     return()
 endif()
 
-# WebFront 1.6.0: its native rendering surfaces lend the engine the window, and draw the page over it.
+# WebFront 1.6.0 (the commit of its tag v1.6.0): its native rendering surfaces lend the engine the window, and draw the page over it.
 # -DCPM_WebFront_SOURCE=/path/to/WebFront builds against a local checkout.
-set(SCANFORGE_WEBFRONT_TAG 5258a4aa0126287f88a70fd8316c1158c6e43ce7 CACHE STRING "Commit or tag of WebFront")
+set(SCANFORGE_WEBFRONT_TAG 72307edb105d738b7b140540cc377a91ad8122a4 CACHE STRING "Commit or tag of WebFront")
 CPMAddPackage(
     NAME WebFront
     GITHUB_REPOSITORY BareNative/WebFront

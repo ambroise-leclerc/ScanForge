@@ -224,7 +224,7 @@ class LASProcessor {
         }
 
         // Software identifier
-        std::string software = "ScanForge v2.0.0";
+        std::string software = "ScanForge v1.0.0";
         std::ranges::copy(software | std::views::take(31), header.generatingSoftware.begin());
 
         // Creation date (current date)
